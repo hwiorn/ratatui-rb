@@ -149,6 +149,7 @@ done
 /usr/bin/time -l ruby -Ilib benchmark/scroll.rb
 # Derive 64 viewports over 100,000 points. Timing excludes input and rendering.
 /usr/bin/time -l ruby -Ilib benchmark/chart.rb chart
+/usr/bin/time -l ruby -Ilib benchmark/chart.rb series # 1,000 named series
 /usr/bin/time -l ruby -Ilib benchmark/chart.rb canvas
 ```
 

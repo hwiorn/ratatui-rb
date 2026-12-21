@@ -37,3 +37,8 @@ rule SharedCanvasShapes {
   when: DeriveCanvasBounds
   ensures: ShareShapeStorage and SharePointStorage and PreserveRenderedCells
 }
+
+rule SharedChartSeries {
+  when: DeriveChartAxes
+  ensures: ShareDatasetMetadata and PreserveSeriesOrder
+}

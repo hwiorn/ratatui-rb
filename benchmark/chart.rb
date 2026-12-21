@@ -6,16 +6,20 @@ require "digest"
 w = Ratatui::Widgets
 points = Array.new(100_000) { |i| [i.to_f, (i % 97).to_f] }
 case ARGV.fetch(0, "chart")
-when "chart"
-  dataset = w::Dataset.new.data(points).marker(:dot)
-  chart = w::Chart.new([dataset]).y_axis(w::Axis.new.bounds(0.0, 97.0))
+when "chart", "series"
+  size = ARGV.first == "series" ? 100 : points.size
+  datasets = points.each_slice(size).with_index.map do |slice, i|
+    dataset = w::Dataset.new.data(slice).marker(:dot)
+    size == points.size ? dataset : dataset.name("series #{i}")
+  end
+  chart = w::Chart.new(datasets).y_axis(w::Axis.new.bounds(0.0, 97.0))
   axes = Array.new(64) { |i| w::Axis.new.bounds(i.to_f, i + 100.0) }
   build = -> { axes.map { |axis| chart.x_axis(axis) } }
 when "canvas"
   canvas = w::Canvas.new.y_bounds(0.0, 97.0).shapes([w::Shape.points(points, :white)])
   build = -> { Array.new(64) { |i| canvas.x_bounds(i.to_f, i + 100.0) } }
 else
-  abort "usage: ruby -Ilib benchmark/chart.rb [chart|canvas]"
+  abort "usage: ruby -Ilib benchmark/chart.rb [chart|series|canvas]"
 end
 GC.start
 start = Process.clock_gettime(Process::CLOCK_MONOTONIC)

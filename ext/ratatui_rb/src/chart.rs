@@ -231,7 +231,7 @@ impl RDataset {
 
 #[derive(Clone, Default)]
 struct ChartData {
-    datasets: Vec<DatasetData>,
+    datasets: Arc<Vec<DatasetData>>,
     x_axis: Option<AxisData>,
     y_axis: Option<AxisData>,
     block: Option<Block<'static>>,
@@ -247,12 +247,15 @@ unsafe impl Send for RChart {}
 
 impl RChart {
     fn new(datasets: RArray) -> Result<Self, Error> {
-        let mut data = ChartData::default();
+        let mut series = Vec::with_capacity(datasets.len());
         for index in 0..datasets.len() {
             let dataset: &RDataset = datasets.entry(index as isize)?;
-            data.datasets.push(dataset.0.clone());
+            series.push(dataset.0.clone());
         }
-        Ok(Self(data))
+        Ok(Self(ChartData {
+            datasets: Arc::new(series),
+            ..Default::default()
+        }))
     }
 
     fn x_axis(&self, axis: &RAxis) -> Self {
@@ -381,10 +384,11 @@ mod tests {
             ..Default::default()
         };
         let chart = RChart(ChartData {
-            datasets: vec![dataset.clone()],
+            datasets: vec![dataset.clone()].into(),
             ..Default::default()
         });
         let variant = chart.x_axis(&RAxis(AxisData::default()));
+        assert_eq!(chart.0.datasets.as_ptr(), variant.0.datasets.as_ptr());
         assert_eq!(dataset.data.as_ptr(), variant.0.datasets[0].data.as_ptr());
         dataset.data = vec![(3.0, 4.0)].into();
         assert_eq!(variant.0.datasets[0].data[0], (1.0, 2.0));
