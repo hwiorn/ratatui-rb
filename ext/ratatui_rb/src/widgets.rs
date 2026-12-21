@@ -172,7 +172,7 @@ impl RBlock {
     }
 
     fn render(&self, area: &RRect, buffer: &RBuffer) {
-        self.0.clone().render(area.0, &mut buffer.0.borrow_mut());
+        Widget::render(&self.0, area.0, &mut buffer.0.borrow_mut());
     }
 
     fn inspect(&self) -> String {
@@ -365,7 +365,7 @@ impl RParagraph {
     }
 
     fn render(&self, area: &RRect, buffer: &RBuffer) {
-        self.0.clone().render(area.0, &mut buffer.0.borrow_mut());
+        Widget::render(&self.0, area.0, &mut buffer.0.borrow_mut());
     }
 
     fn inspect(&self) -> String {
@@ -514,12 +514,12 @@ impl RList {
     }
 
     fn render(&self, area: &RRect, buffer: &RBuffer) {
-        Widget::render(self.0.clone(), area.0, &mut buffer.0.borrow_mut());
+        Widget::render(&self.0, area.0, &mut buffer.0.borrow_mut());
     }
 
     fn render_stateful(&self, area: &RRect, buffer: &RBuffer, state: &RListState) {
         StatefulWidget::render(
-            self.0.clone(),
+            &self.0,
             area.0,
             &mut buffer.0.borrow_mut(),
             &mut state.0.borrow_mut(),
@@ -576,7 +576,7 @@ impl RTabs {
     }
 
     fn render(&self, area: &RRect, buffer: &RBuffer) {
-        self.0.clone().render(area.0, &mut buffer.0.borrow_mut());
+        Widget::render(&self.0, area.0, &mut buffer.0.borrow_mut());
     }
 
     fn inspect(&self) -> String {
@@ -624,7 +624,7 @@ impl RGauge {
     }
 
     fn render(&self, area: &RRect, buffer: &RBuffer) {
-        self.0.clone().render(area.0, &mut buffer.0.borrow_mut());
+        Widget::render(&self.0, area.0, &mut buffer.0.borrow_mut());
     }
 
     fn inspect(&self) -> String {
@@ -668,7 +668,7 @@ impl RLineGauge {
     }
 
     fn render(&self, area: &RRect, buffer: &RBuffer) {
-        self.0.clone().render(area.0, &mut buffer.0.borrow_mut());
+        Widget::render(&self.0, area.0, &mut buffer.0.borrow_mut());
     }
 
     fn inspect(&self) -> String {
@@ -872,12 +872,12 @@ impl RTable {
     }
 
     fn render(&self, area: &RRect, buffer: &RBuffer) {
-        Widget::render(self.0.clone(), area.0, &mut buffer.0.borrow_mut());
+        Widget::render(&self.0, area.0, &mut buffer.0.borrow_mut());
     }
 
     fn render_stateful(&self, area: &RRect, buffer: &RBuffer, state: &RTableState) {
         StatefulWidget::render(
-            self.0.clone(),
+            &self.0,
             area.0,
             &mut buffer.0.borrow_mut(),
             &mut state.0.borrow_mut(),
@@ -989,11 +989,11 @@ pub(crate) fn render_to_frame(
     frame: &mut Frame,
 ) -> Result<(), Error> {
     if let Ok(widget) = <&RBlock>::try_convert(value) {
-        frame.render_widget(widget.0.clone(), area);
+        frame.render_widget(&widget.0, area);
         return Ok(());
     }
     if let Ok(widget) = <&RParagraph>::try_convert(value) {
-        frame.render_widget(widget.0.clone(), area);
+        frame.render_widget(&widget.0, area);
         return Ok(());
     }
     if let Ok(widget) = <&RList>::try_convert(value) {
@@ -1001,15 +1001,15 @@ pub(crate) fn render_to_frame(
         return Ok(());
     }
     if let Ok(widget) = <&RTabs>::try_convert(value) {
-        frame.render_widget(widget.0.clone(), area);
+        frame.render_widget(&widget.0, area);
         return Ok(());
     }
     if let Ok(widget) = <&RGauge>::try_convert(value) {
-        frame.render_widget(widget.0.clone(), area);
+        frame.render_widget(&widget.0, area);
         return Ok(());
     }
     if let Ok(widget) = <&RLineGauge>::try_convert(value) {
-        frame.render_widget(widget.0.clone(), area);
+        frame.render_widget(&widget.0, area);
         return Ok(());
     }
     if let Ok(widget) = <&RClear>::try_convert(value) {
@@ -1033,11 +1033,11 @@ pub(crate) fn render_to_frame(
         return Ok(());
     }
     if let Ok(widget) = <&crate::charts::RBarChart>::try_convert(value) {
-        frame.render_widget(widget.0.clone(), area);
+        frame.render_widget(&widget.0, area);
         return Ok(());
     }
     if let Ok(widget) = <&crate::charts::RSparkline>::try_convert(value) {
-        frame.render_widget(widget.0.clone(), area);
+        frame.render_widget(&widget.0, area);
         return Ok(());
     }
     if let Ok(chart) = <&crate::chart::RChart>::try_convert(value) {

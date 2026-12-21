@@ -151,7 +151,7 @@ impl RBarChart {
     }
 
     fn render(&self, area: &RRect, buffer: &RBuffer) {
-        self.0.clone().render(area.0, &mut buffer.0.borrow_mut());
+        Widget::render(&self.0, area.0, &mut buffer.0.borrow_mut());
     }
 
     fn inspect(&self) -> String {
@@ -199,7 +199,7 @@ impl RSparkline {
     }
 
     fn render(&self, area: &RRect, buffer: &RBuffer) {
-        self.0.clone().render(area.0, &mut buffer.0.borrow_mut());
+        Widget::render(&self.0, area.0, &mut buffer.0.borrow_mut());
     }
 
     fn inspect(&self) -> String {

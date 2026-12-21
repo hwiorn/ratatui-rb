@@ -1,0 +1,4 @@
+rule RepeatedRender {
+  when: ReuseWidget
+  ensures: SameCellsAndSelection and NoDeepCopyOfBorrowableWidget
+}
