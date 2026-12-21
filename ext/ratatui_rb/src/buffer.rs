@@ -97,12 +97,8 @@ impl RBuffer {
             .collect()
     }
 
-    fn content(ruby: &Ruby, rb_self: &Self) -> Result<magnus::RArray, Error> {
-        let result = ruby.ary_new();
-        for cell in rb_self.0.borrow().content() {
-            result.push(RCell(cell.clone()))?;
-        }
-        Ok(result)
+    fn content(ruby: &Ruby, rb_self: &Self) -> magnus::RArray {
+        ruby.ary_from_iter(rb_self.0.borrow().content().iter().cloned().map(RCell))
     }
 
     fn cell(ruby: &Ruby, rb_self: &Self, x: u16, y: u16) -> Value {

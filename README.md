@@ -142,6 +142,8 @@ ruby -Ilib benchmark/profile.rb baseline.json > current.json
 ruby -Ilib benchmark/frames.rb
 # Element styling: case, ns/op, Ruby objects/op (includes fresh style construction).
 ruby -Ilib benchmark/elements.rb
+# Snapshot exports: case, microseconds/op, shallow Ruby array bytes.
+ruby -Ilib benchmark/arrays.rb
 ruby -Ilib benchmark/reuse.rb
 # Compare equivalent 10,000-row inputs in separate processes.
 for kind in list table; do

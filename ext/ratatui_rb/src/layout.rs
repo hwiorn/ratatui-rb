@@ -145,12 +145,8 @@ impl RLayout {
         Self(self.0.clone().spacing(spacing))
     }
 
-    fn split(ruby: &Ruby, rb_self: &Self, area: &RRect) -> Result<RArray, Error> {
-        let result = ruby.ary_new();
-        for rect in rb_self.0.split(area.0).iter() {
-            result.push(RRect(*rect))?;
-        }
-        Ok(result)
+    fn split(ruby: &Ruby, rb_self: &Self, area: &RRect) -> RArray {
+        ruby.ary_from_iter(rb_self.0.split(area.0).iter().copied().map(RRect))
     }
 
     fn eq(&self, other: Value) -> bool {

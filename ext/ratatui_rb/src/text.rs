@@ -188,12 +188,8 @@ impl RLine {
         Ok(Self(Line::from(spans_vec(spans)?)))
     }
 
-    fn spans(ruby: &Ruby, rb_self: &Self) -> Result<RArray, Error> {
-        let result = ruby.ary_new();
-        for span in &rb_self.0.spans {
-            result.push(RSpan(span.clone()))?;
-        }
-        Ok(result)
+    fn spans(ruby: &Ruby, rb_self: &Self) -> RArray {
+        ruby.ary_from_iter(rb_self.0.spans.iter().cloned().map(RSpan))
     }
 
     fn style(&self) -> RStyle {
@@ -276,12 +272,8 @@ impl RText {
         Ok(Self(Text::from(lines_vec(lines)?)))
     }
 
-    fn lines(ruby: &Ruby, rb_self: &Self) -> Result<RArray, Error> {
-        let result = ruby.ary_new();
-        for line in &rb_self.0.lines {
-            result.push(RLine(line.clone()))?;
-        }
-        Ok(result)
+    fn lines(ruby: &Ruby, rb_self: &Self) -> RArray {
+        ruby.ary_from_iter(rb_self.0.lines.iter().cloned().map(RLine))
     }
 
     fn style(&self) -> RStyle {

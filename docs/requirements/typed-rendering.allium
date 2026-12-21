@@ -11,3 +11,8 @@ rule ElementStyleInputs {
   when: SetElementStyle
   ensures: DirectSymbolAndStringColorPaths and PreserveColorCoercion and PreserveFlagArrays
 }
+
+rule SizedElementSnapshots {
+  when: ExportSpansLinesCellsOrRects
+  ensures: PreserveOrderAndEmptyResults and IndependentArrays and ReserveKnownLength
+}
