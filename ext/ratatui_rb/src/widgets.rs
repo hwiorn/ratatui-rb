@@ -988,81 +988,85 @@ pub(crate) fn render_to_frame(
     area: Rect,
     frame: &mut Frame,
 ) -> Result<(), Error> {
-    if let Ok(widget) = <&RBlock>::try_convert(value) {
+    if magnus::RString::from_value(value).is_some() {
+        frame.render_widget(Paragraph::new(String::try_convert(value)?), area);
+        return Ok(());
+    }
+    if let Some(widget) = crate::text::typed::<RBlock>(ruby, &value)? {
         frame.render_widget(&widget.0, area);
         return Ok(());
     }
-    if let Ok(widget) = <&RParagraph>::try_convert(value) {
+    if let Some(widget) = crate::text::typed::<RParagraph>(ruby, &value)? {
         frame.render_widget(&widget.0, area);
         return Ok(());
     }
-    if let Ok(widget) = <&RList>::try_convert(value) {
+    if let Some(widget) = crate::text::typed::<RList>(ruby, &value)? {
         frame.render_widget(&widget.0, area);
         return Ok(());
     }
-    if let Ok(widget) = <&RTabs>::try_convert(value) {
+    if let Some(widget) = crate::text::typed::<RTabs>(ruby, &value)? {
         frame.render_widget(&widget.0, area);
         return Ok(());
     }
-    if let Ok(widget) = <&RGauge>::try_convert(value) {
+    if let Some(widget) = crate::text::typed::<RGauge>(ruby, &value)? {
         frame.render_widget(&widget.0, area);
         return Ok(());
     }
-    if let Ok(widget) = <&RLineGauge>::try_convert(value) {
+    if let Some(widget) = crate::text::typed::<RLineGauge>(ruby, &value)? {
         frame.render_widget(&widget.0, area);
         return Ok(());
     }
-    if let Ok(widget) = <&RClear>::try_convert(value) {
+    if let Some(widget) = crate::text::typed::<RClear>(ruby, &value)? {
         frame.render_widget(widget.0.clone(), area);
         return Ok(());
     }
-    if let Ok(widget) = <&RTable>::try_convert(value) {
+    if let Some(widget) = crate::text::typed::<RTable>(ruby, &value)? {
         frame.render_widget(&widget.0, area);
         return Ok(());
     }
-    if let Ok(widget) = <&RFill>::try_convert(value) {
+    if let Some(widget) = crate::text::typed::<RFill>(ruby, &value)? {
         frame.render_widget(widget.0.clone(), area);
         return Ok(());
     }
-    if let Ok(widget) = <&RLogo>::try_convert(value) {
+    if let Some(widget) = crate::text::typed::<RLogo>(ruby, &value)? {
         frame.render_widget(widget.0, area);
         return Ok(());
     }
-    if let Ok(widget) = <&RMascot>::try_convert(value) {
+    if let Some(widget) = crate::text::typed::<RMascot>(ruby, &value)? {
         frame.render_widget(widget.0, area);
         return Ok(());
     }
-    if let Ok(widget) = <&crate::charts::RBarChart>::try_convert(value) {
+    if let Some(widget) = crate::text::typed::<crate::charts::RBarChart>(ruby, &value)? {
         frame.render_widget(&widget.0, area);
         return Ok(());
     }
-    if let Ok(widget) = <&crate::charts::RSparkline>::try_convert(value) {
+    if let Some(widget) = crate::text::typed::<crate::charts::RSparkline>(ruby, &value)? {
         frame.render_widget(&widget.0, area);
         return Ok(());
     }
-    if let Ok(chart) = <&crate::chart::RChart>::try_convert(value) {
+    if let Some(chart) = crate::text::typed::<crate::chart::RChart>(ruby, &value)? {
         crate::chart::render_chart(chart, area, frame);
         return Ok(());
     }
-    if let Ok(canvas) = <&crate::canvas::RCanvas>::try_convert(value) {
+    if let Some(canvas) = crate::text::typed::<crate::canvas::RCanvas>(ruby, &value)? {
         crate::canvas::render_canvas(canvas, area, frame);
         return Ok(());
     }
-    if let Ok(calendar) = <&crate::calendar::RCalendar>::try_convert(value) {
+    if let Some(calendar) = crate::text::typed::<crate::calendar::RCalendar>(ruby, &value)? {
         crate::calendar::render_calendar(calendar, area, frame);
         return Ok(());
     }
     // Text-like values render as a Paragraph — ratatui implements Widget for
     // Text/Line/Span/&str, so accepting them here keeps ports faithful.
-    if let Ok(text) = <&crate::text::RText>::try_convert(value) {
+    if let Some(text) = crate::text::typed::<crate::text::RText>(ruby, &value)? {
         frame.render_widget(Paragraph::new(text.0.clone()), area);
         return Ok(());
     }
-    if let Ok(line) = <&crate::text::RLine>::try_convert(value) {
+    if let Some(line) = crate::text::typed::<crate::text::RLine>(ruby, &value)? {
         frame.render_widget(Paragraph::new(line.0.clone()), area);
         return Ok(());
     }
-    if let Ok(span) = <&crate::text::RSpan>::try_convert(value) {
+    if let Some(span) = crate::text::typed::<crate::text::RSpan>(ruby, &value)? {
         frame.render_widget(Paragraph::new(span.0.clone()), area);
         return Ok(());
     }
@@ -1085,21 +1089,21 @@ pub(crate) fn render_stateful_to_frame(
     state: Value,
     frame: &mut Frame,
 ) -> Result<(), Error> {
-    if let Ok(list) = <&RList>::try_convert(value) {
+    if let Some(list) = crate::text::typed::<RList>(ruby, &value)? {
         let state = <&RListState>::try_convert(state).map_err(|_| {
             Error::new(ruby.exception_type_error(), "expected a Ratatui::Widgets::ListState")
         })?;
         frame.render_stateful_widget(&list.0, area, &mut state.0.borrow_mut());
         return Ok(());
     }
-    if let Ok(table) = <&RTable>::try_convert(value) {
+    if let Some(table) = crate::text::typed::<RTable>(ruby, &value)? {
         let state = <&RTableState>::try_convert(state).map_err(|_| {
             Error::new(ruby.exception_type_error(), "expected a Ratatui::Widgets::TableState")
         })?;
         frame.render_stateful_widget(&table.0, area, &mut state.0.borrow_mut());
         return Ok(());
     }
-    if let Ok(scrollbar) = <&RScrollbar>::try_convert(value) {
+    if let Some(scrollbar) = crate::text::typed::<RScrollbar>(ruby, &value)? {
         let state = <&RScrollbarState>::try_convert(state).map_err(|_| {
             Error::new(ruby.exception_type_error(), "expected a Ratatui::Widgets::ScrollbarState")
         })?;

@@ -38,15 +38,27 @@ fn optional_alignment(ruby: &Ruby, alignment: Option<Alignment>) -> Value {
     }
 }
 
+// Avoid constructing a Ruby TypeError for each unrelated candidate.
+pub(crate) fn typed<'a, T: magnus::TypedData>(
+    ruby: &Ruby,
+    value: &'a Value,
+) -> Result<Option<&'a T>, Error> {
+    if value.is_kind_of(T::class(ruby)) {
+        <&T>::try_convert(*value).map(Some)
+    } else {
+        Ok(None)
+    }
+}
+
 /// Coerce a Ruby value into an owned `Text`: accepts Text/Line/Span/String.
 pub(crate) fn text_from_value(ruby: &Ruby, value: Value) -> Result<Text<'static>, Error> {
-    if let Ok(text) = <&RText>::try_convert(value) {
+    if let Some(text) = typed::<RText>(ruby, &value)? {
         return Ok(text.0.clone());
     }
-    if let Ok(line) = <&RLine>::try_convert(value) {
+    if let Some(line) = typed::<RLine>(ruby, &value)? {
         return Ok(Text::from(line.0.clone()));
     }
-    if let Ok(span) = <&RSpan>::try_convert(value) {
+    if let Some(span) = typed::<RSpan>(ruby, &value)? {
         return Ok(Text::from(span.0.clone()));
     }
     if let Ok(string) = String::try_convert(value) {
@@ -60,10 +72,10 @@ pub(crate) fn text_from_value(ruby: &Ruby, value: Value) -> Result<Text<'static>
 
 /// Coerce a Ruby value into an owned `Line`: accepts Line/Span/String.
 pub(crate) fn line_from_value(ruby: &Ruby, value: Value) -> Result<Line<'static>, Error> {
-    if let Ok(line) = <&RLine>::try_convert(value) {
+    if let Some(line) = typed::<RLine>(ruby, &value)? {
         return Ok(line.0.clone());
     }
-    if let Ok(span) = <&RSpan>::try_convert(value) {
+    if let Some(span) = typed::<RSpan>(ruby, &value)? {
         return Ok(Line::from(vec![span.0.clone()]));
     }
     if let Ok(string) = String::try_convert(value) {

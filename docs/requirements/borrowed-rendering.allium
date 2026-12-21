@@ -7,3 +7,8 @@ rule TerminalSnapshot {
   when: ReadLines(testTerminal)
   ensures: IndependentRowsEqualBufferLines and NoIntermediateBufferClone
 }
+
+rule StringDispatch {
+  when: NativeStringInput
+  ensures: NoFailedWidgetConversions and SameStyledOutput and PreserveStringCoercion
+}
