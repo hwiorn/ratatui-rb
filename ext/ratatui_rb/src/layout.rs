@@ -41,12 +41,16 @@ pub(crate) fn flex_from_symbol(ruby: &Ruby, symbol: Symbol) -> Result<Flex, Erro
     }
 }
 
-fn constraints_vec(array: RArray) -> Result<Vec<Constraint>, Error> {
+pub(crate) fn constraints_vec(array: RArray) -> Result<Vec<Constraint>, Error> {
     let len = array.len();
     let mut out = Vec::with_capacity(len);
     for index in 0..len {
-        let constraint: &RConstraint = array.entry(index as isize)?;
-        out.push(constraint.0);
+        let value: Value = array.entry(index as isize)?;
+        if magnus::Integer::from_value(value).is_some() {
+            out.push(Constraint::Length(u16::try_convert(value)?));
+        } else {
+            out.push(<&RConstraint>::try_convert(value)?.0);
+        }
     }
     Ok(out)
 }

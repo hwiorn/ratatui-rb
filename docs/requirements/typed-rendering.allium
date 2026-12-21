@@ -21,3 +21,8 @@ rule DirectTextInputs {
   when: BuildLineOrText
   ensures: MixedStringAndStyledInputs and PreserveOrderingAndStyle and IndependentOfSourceMutation
 }
+
+rule DirectFixedLengths {
+  when: BuildLayoutOrTable
+  ensures: IntegerMatchesLengthConstraint and MixedConstraintOrder and RejectInvalidSizes
+}

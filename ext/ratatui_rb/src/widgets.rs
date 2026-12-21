@@ -23,7 +23,7 @@ use ratatui::Frame;
 
 use crate::buffer::RBuffer;
 use crate::geometry::RRect;
-use crate::layout::{flex_from_symbol, RConstraint};
+use crate::layout::{constraints_vec, flex_from_symbol};
 use crate::style::style_from_value;
 use crate::text::{alignment_from_symbol, line_from_value, text_from_value};
 
@@ -863,15 +863,6 @@ fn rows_vec(ruby: &Ruby, array: RArray) -> Result<Vec<Row<'static>>, Error> {
         } else {
             out.push(<&RRow>::try_convert(value)?.0.clone());
         }
-    }
-    Ok(out)
-}
-
-fn constraints_vec(array: RArray) -> Result<Vec<ratatui::layout::Constraint>, Error> {
-    let mut out = Vec::with_capacity(array.len());
-    for index in 0..array.len() {
-        let constraint: &RConstraint = array.entry(index as isize)?;
-        out.push(constraint.0);
     }
     Ok(out)
 }

@@ -136,6 +136,10 @@ In 0.3.0, use `frame.render_full(widget)` or `frame.render_full(widget, state)`
 to draw over the current frame without allocating a Ruby `Rect`. Keep using
 `render_widget` and `render_stateful_widget` for subregions.
 
+In 0.3.0, an integer in layout constraints or table widths means a fixed
+length in cells (0–65,535). For example, `Ratatui::Layout.horizontal([12, Ratatui::Constraint.fill(1)])`
+reserves 12 columns and lets the second pane fill the rest.
+
 After compiling, run on the same machine and Ruby build:
 
 ```sh
@@ -149,6 +153,8 @@ ruby -Ilib benchmark/frames.rb full
 ruby -Ilib benchmark/elements.rb
 # Snapshot exports: case, microseconds/op, shallow Ruby array bytes.
 ruby -Ilib benchmark/arrays.rb
+# Build 64 fixed lengths: microseconds/op and Ruby objects/op, excluding layout solving.
+ruby -Ilib benchmark/lengths.rb
 # 1,000 calendar events and 100,000 sparkline values: microseconds/redraw and output digest.
 ruby -Ilib benchmark/redraw.rb
 # Retain 64 selections over 10,000 titles or build 10,000 bars (0.3.0).

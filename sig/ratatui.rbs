@@ -103,11 +103,11 @@ module Ratatui
 
   # Splits a Rect into sub-areas according to a list of Constraints.
   class Layout
-    def self.new: (direction direction, Array[Constraint] constraints) -> Layout
-    def self.vertical: (Array[Constraint] constraints) -> Layout
-    def self.horizontal: (Array[Constraint] constraints) -> Layout
+    def self.new: (direction direction, Array[Constraint | Integer] constraints) -> Layout
+    def self.vertical: (Array[Constraint | Integer] constraints) -> Layout
+    def self.horizontal: (Array[Constraint | Integer] constraints) -> Layout
     def direction: (direction direction) -> Layout
-    def constraints: (Array[Constraint] constraints) -> Layout
+    def constraints: (Array[Constraint | Integer] constraints) -> Layout
     def margin: (Integer cells) -> Layout
     def horizontal_margin: (Integer cells) -> Layout
     def vertical_margin: (Integer cells) -> Layout
@@ -488,7 +488,7 @@ module Ratatui
 
     # A grid of rows sized by column Constraints.
     class Table
-      def self.new: (Array[Row | Array[Text | Line | Span | String]] rows, Array[Constraint] widths) -> Table
+      def self.new: (Array[Row | Array[Text | Line | Span | String]] rows, Array[Constraint | Integer] widths) -> Table
       def header: (Row header) -> Table
       def footer: (Row footer) -> Table
       def block: (Block block) -> Table
