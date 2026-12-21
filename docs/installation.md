@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-`ratatui-rb` is a native Ruby extension that compiles Rust code. You will need:
+For supported CRuby platforms, install the binary gem without Rust. Only source builds require the following:
 
 1. **Ruby 3.1 or later** — Check your version with `ruby --version`.
 2. **A Rust toolchain** (1.88 or later) — Install from [rustup.rs](https://rustup.rs) with:
@@ -40,7 +40,7 @@ Or install directly:
 gem install ratatui-rb
 ```
 
-The installation will compile the Rust native extension. This typically takes 1–2 minutes on first install. Subsequent installs use cached builds and are faster.
+Source installation will compile the Rust native extension. This typically takes 1–2 minutes on first install. Subsequent installs use cached builds and are faster.
 
 ## Verifying the installation
 
@@ -62,8 +62,8 @@ ruby test.rb
 You should see output like:
 
 ```
-ratatui-rb 0.1.0 loaded successfully
-Native extension version: 0.1.0
+ratatui-rb 0.2.0 loaded successfully
+Native extension version: 0.2.0
 ```
 
 If you see an error, check [Troubleshooting](#troubleshooting) below.

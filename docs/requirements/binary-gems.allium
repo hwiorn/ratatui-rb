@@ -2,3 +2,8 @@ rule NativeArtifacts {
   when: ManualBuild or VersionTag
   ensures: NativeGemPerPlatform and AllRubyABIs and SeparateDebugArtifacts and NoAutomaticPush
 }
+
+rule InstalledVersion {
+  when: NativeGemInstalled
+  ensures: gem.version = ruby.version and ruby.version = extension.version
+}

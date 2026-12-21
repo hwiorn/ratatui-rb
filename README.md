@@ -7,6 +7,7 @@ directly. It needs neither a separate Ruby TUI framework nor an external process
 ## Installation
 
 The **gem name** is `ratatui-rb`; the **require path** is `ratatui`.
+Matching binary gems install without Rust. For other targets, use the source gem.
 The source gem compiles during installation. You need Ruby 3.1+ with development
 headers, Rust 1.88+ with Cargo, and a C toolchain.
 
@@ -14,12 +15,12 @@ From a checkout:
 
 ```sh
 gem build ratatui-rb.gemspec --strict
-gem install ./ratatui-rb-0.1.0.gem
+gem install ./ratatui-rb-0.2.0.gem
 ruby -rratatui -e 'puts Ratatui.native_version'
 ```
 
-For the published source gem, use `gem install ratatui-rb` or add
-`gem "ratatui-rb", "~> 0.1.0"` to your Gemfile and run `bundle install`.
+For the published gem, use `gem install ratatui-rb` or add
+`gem "ratatui-rb", "~> 0.2.0"` to your Gemfile and run `bundle install`.
 
 ## Your first screen
 
@@ -79,7 +80,7 @@ language server's signature paths. For Steep, add
 `signature File.join(Gem::Specification.find_by_name("ratatui-rb").full_gem_path, "sig")`
 inside your target when the signatures are not already loaded.
 `Terminal#draw` yields a typed `Frame`; stateful calls pair lists, tables and
-scrollbars with their respective state classes. On the development branch,
+scrollbars with their respective state classes. Since 0.2.0,
 `terminal.buffer.lines` returns an array of cell-symbol rows, including padding.
 
 ## Native builds

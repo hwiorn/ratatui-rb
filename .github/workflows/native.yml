@@ -112,6 +112,7 @@ jobs:
           gem install --local --no-document ./*.gem
           ruby -rratatui -e '
             spec = Gem.loaded_specs.fetch("ratatui-rb")
+            abort unless Ratatui.native_version == Ratatui::VERSION && spec.version.to_s == Ratatui::VERSION
             abort unless spec.extensions.empty? && File.file?(File.join(spec.full_gem_path, "sig/ratatui.rbs"))
             abi = RUBY_VERSION.split(".").first(2).join(".")
             abort unless $LOADED_FEATURES.any? { |path| path.include?("/ratatui/#{abi}/ratatui_rb.") }
