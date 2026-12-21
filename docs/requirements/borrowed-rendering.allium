@@ -47,3 +47,8 @@ rule RepeatedDataWidgets {
   when: RedrawCalendarOrSparkline
   ensures: ReuseCalendarEvents and PreserveEventOverrides and PrecomputeAutomaticMax and RespectExplicitMax
 }
+
+rule LightweightWidgetInputs {
+  when: SelectTabOrBuildBars
+  ensures: IndependentSelections and SharedTabTitles and MixedBarAndIntegerInputs and PreserveRenderedStyles
+}

@@ -547,14 +547,14 @@ module Ratatui
 
     # A labelled group of Bars.
     class BarGroup
-      def self.new: (Array[Bar] bars) -> BarGroup
+      def self.new: (Array[Bar | Integer] bars) -> BarGroup
       def label: (Line | Span | String label) -> BarGroup
       def inspect: () -> String
     end
 
     # A bar chart of values.
     class BarChart
-      def self.new: (Array[Bar] bars) -> BarChart
+      def self.new: (Array[Bar | Integer] bars) -> BarChart
       def data: (BarGroup group) -> BarChart
       def block: (Block block) -> BarChart
       def max: (Integer max) -> BarChart

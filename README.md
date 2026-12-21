@@ -151,6 +151,12 @@ ruby -Ilib benchmark/elements.rb
 ruby -Ilib benchmark/arrays.rb
 # 1,000 calendar events and 100,000 sparkline values: microseconds/redraw and output digest.
 ruby -Ilib benchmark/redraw.rb
+# Retain 64 selections over 10,000 titles or build 10,000 bars (0.3.0).
+ruby -Ilib benchmark/builders.rb tabs
+for kind in chart group; do
+  ruby -Ilib benchmark/builders.rb "$kind" wrapped
+  ruby -Ilib benchmark/builders.rb "$kind" direct
+done
 ruby -Ilib benchmark/reuse.rb
 # Compare equivalent 10,000-row inputs in separate processes.
 for kind in list table; do

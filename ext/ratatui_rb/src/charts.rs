@@ -2,7 +2,7 @@
 //! and `Sparkline`. All are immutable value builders rendering statelessly.
 #![allow(clippy::wrong_self_convention)]
 
-use magnus::{function, method, prelude::*, Error, RArray, RModule, Ruby, Symbol, Value};
+use magnus::{function, method, prelude::*, Error, RArray, RModule, Ruby, Symbol, TryConvert, Value};
 use ratatui::layout::Direction;
 use ratatui::widgets::{Bar, BarChart, BarGroup, RenderDirection, Sparkline, Widget};
 
@@ -71,8 +71,12 @@ impl RBar {
 fn bars_vec(array: RArray) -> Result<Vec<Bar<'static>>, Error> {
     let mut out = Vec::with_capacity(array.len());
     for index in 0..array.len() {
-        let bar: &RBar = array.entry(index as isize)?;
-        out.push(bar.0.clone());
+        let value: Value = array.entry(index as isize)?;
+        if magnus::Integer::from_value(value).is_some() {
+            out.push(RBar::new(u64::try_convert(value)?).0);
+        } else {
+            out.push(<&RBar>::try_convert(value)?.0.clone());
+        }
     }
     Ok(out)
 }

@@ -571,7 +571,10 @@ impl RList {
 
 #[magnus::wrap(class = "Ratatui::Widgets::Tabs", free_immediately, size)]
 #[derive(Clone)]
-pub struct RTabs(pub Tabs<'static>);
+pub struct RTabs {
+    body: Arc<Mutex<Tabs<'static>>>,
+    selected: Option<usize>,
+}
 
 unsafe impl Send for RTabs {}
 
@@ -586,35 +589,55 @@ fn lines_vec(array: RArray, ruby: &Ruby) -> Result<Vec<ratatui::text::Line<'stat
 
 impl RTabs {
     fn new(ruby: &Ruby, titles: RArray) -> Result<Self, Error> {
-        Ok(Self(Tabs::new(lines_vec(titles, ruby)?)))
+        let titles = lines_vec(titles, ruby)?;
+        let selected = (!titles.is_empty()).then_some(0);
+        Ok(Self { body: Arc::new(Mutex::new(Tabs::new(titles))), selected })
     }
 
-    fn block(&self, block: &RBlock) -> Self {
-        Self(self.0.clone().block(block.0.clone()))
+    // Tabs::select consumes the widget. Move it in place and hold the guard
+    // until rendering ends so each view sees only its own selection.
+    fn positioned(&self, ruby: &Ruby) -> Result<MutexGuard<'_, Tabs<'static>>, Error> {
+        let mut body = self.body.try_lock().map_err(|error| {
+            Error::new(ruby.exception_runtime_error(), format!("Tabs unavailable: {error}"))
+        })?;
+        *body = std::mem::take(&mut *body).select(self.selected);
+        Ok(body)
     }
 
-    fn select(&self, index: Option<usize>) -> Self {
-        Self(self.0.clone().select(index))
+    fn configured(&self, ruby: &Ruby, update: impl FnOnce(Tabs<'static>) -> Tabs<'static>) -> Result<Self, Error> {
+        let copy = self.positioned(ruby)?.clone();
+        Ok(Self { body: Arc::new(Mutex::new(update(copy))), selected: self.selected })
+    }
+
+    fn block(ruby: &Ruby, rb_self: &Self, block: &RBlock) -> Result<Self, Error> {
+        rb_self.configured(ruby, |tabs| tabs.block(block.0.clone()))
+    }
+
+    fn select(&self, selected: Option<usize>) -> Self {
+        Self { body: self.body.clone(), selected }
     }
 
     fn style(ruby: &Ruby, rb_self: &Self, style: Value) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().style(style_from_value(ruby, style)?)))
+        let style = style_from_value(ruby, style)?;
+        rb_self.configured(ruby, |tabs| tabs.style(style))
     }
 
     fn highlight_style(ruby: &Ruby, rb_self: &Self, style: Value) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().highlight_style(style_from_value(ruby, style)?)))
+        let style = style_from_value(ruby, style)?;
+        rb_self.configured(ruby, |tabs| tabs.highlight_style(style))
     }
 
-    fn divider(&self, divider: String) -> Self {
-        Self(self.0.clone().divider(divider))
+    fn divider(ruby: &Ruby, rb_self: &Self, divider: String) -> Result<Self, Error> {
+        rb_self.configured(ruby, |tabs| tabs.divider(divider))
     }
 
-    fn padding(&self, left: String, right: String) -> Self {
-        Self(self.0.clone().padding(left, right))
+    fn padding(ruby: &Ruby, rb_self: &Self, left: String, right: String) -> Result<Self, Error> {
+        rb_self.configured(ruby, |tabs| tabs.padding(left, right))
     }
 
-    fn render(&self, area: &RRect, buffer: &RBuffer) {
-        Widget::render(&self.0, area.0, &mut buffer.0.borrow_mut());
+    fn render(ruby: &Ruby, rb_self: &Self, area: &RRect, buffer: &RBuffer) -> Result<(), Error> {
+        Widget::render(&*rb_self.positioned(ruby)?, area.0, &mut buffer.0.borrow_mut());
+        Ok(())
     }
 
     fn inspect(&self) -> String {
@@ -1051,7 +1074,7 @@ pub(crate) fn render_to_frame(
         return Ok(());
     }
     if let Some(widget) = crate::text::typed::<RTabs>(ruby, &value)? {
-        frame.render_widget(&widget.0, area);
+        frame.render_widget(&*widget.positioned(ruby)?, area);
         return Ok(());
     }
     if let Some(widget) = crate::text::typed::<RGauge>(ruby, &value)? {
@@ -1363,4 +1386,12 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     scrollbar.define_method("inspect", method!(RScrollbar::inspect, 0))?;
 
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn tab_selections_share_titles() {
+    let tabs = RTabs { body: Arc::new(Mutex::new(Tabs::new(["a", "b"]))), selected: Some(0) };
+    let next = tabs.select(Some(1));
+    assert!(Arc::ptr_eq(&tabs.body, &next.body));
 }
