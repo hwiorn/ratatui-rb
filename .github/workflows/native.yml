@@ -34,7 +34,14 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - if: runner.os == 'Windows'
-        run: rustup default stable-x86_64-pc-windows-gnu
+        shell: pwsh
+        run: |
+          rustup default stable-x86_64-pc-windows-gnu
+          $bin = (Get-Command gcc.exe).Source | Split-Path
+          $include = (Resolve-Path "$bin/../include").Path.Replace('\', '/')
+          if (!(Test-Path "$include/strings.h")) { throw "Missing MinGW headers: $include" }
+          "BINDGEN_EXTRA_CLANG_ARGS=--target=x86_64-w64-windows-gnu -isystem $include" >> $env:GITHUB_ENV
+          $bin >> $env:GITHUB_PATH
       - if: runner.os != 'Windows'
         run: rustup default stable
       - run: bundle exec rake compile
@@ -54,8 +61,10 @@ jobs:
 
   package:
     needs: compile
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         platform: [x86_64-linux-gnu, aarch64-linux-gnu, arm64-darwin, x86_64-darwin, x64-mingw-ucrt]
     steps:
@@ -79,6 +88,7 @@ jobs:
 
   verify:
     needs: package
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
