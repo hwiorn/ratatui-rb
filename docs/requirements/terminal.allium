@@ -8,3 +8,8 @@ rule EfficientDraw {
   when: DrawFrame
   ensures: NoPerDrawProc and ExpireEscapedFrameOnReturnOrRaise and PreserveMissingBlockError
 }
+
+rule FullFrameRender {
+  when: RenderFull(widget, optionalState)
+  ensures: SameOutputAndStateAsExplicitArea and NoIntermediateRubyRect and RejectExpiredFrame
+}

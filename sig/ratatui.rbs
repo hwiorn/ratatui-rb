@@ -253,6 +253,10 @@ module Ratatui
   # the draw block; use afterwards raises RuntimeError.
   class Frame
     def area: () -> Rect
+    def render_full: (widget widget) -> void
+                   | (Widgets::List widget, Widgets::ListState state) -> void
+                   | (Widgets::Table widget, Widgets::TableState state) -> void
+                   | (Widgets::Scrollbar widget, Widgets::ScrollbarState state) -> void
     def render_widget: (widget widget, Rect area) -> void
     def render_stateful_widget: (Widgets::List widget, Rect area, Widgets::ListState state) -> void
                               | (Widgets::Table widget, Rect area, Widgets::TableState state) -> void

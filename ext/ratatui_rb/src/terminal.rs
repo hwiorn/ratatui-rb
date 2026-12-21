@@ -50,6 +50,18 @@ impl RFrame {
         Ok(RRect(frame.area()))
     }
 
+    fn render_full(ruby: &Ruby, rb_self: &Self, args: &[Value]) -> Result<(), Error> {
+        let ptr = rb_self.frame_ptr(ruby)?;
+        // SAFETY: same generation check and call-scoped borrow as render_widget.
+        let frame = unsafe { &mut *ptr };
+        let area = frame.area();
+        match args {
+            [widget] => widgets::render_to_frame(ruby, *widget, area, frame),
+            [widget, state] => widgets::render_stateful_to_frame(ruby, *widget, area, *state, frame),
+            _ => Err(Error::new(ruby.exception_arg_error(), "expected a widget and optional state")),
+        }
+    }
+
     fn render_widget(ruby: &Ruby, rb_self: &Self, widget: Value, area: &RRect) -> Result<(), Error> {
         let ptr = rb_self.frame_ptr(ruby)?;
         // SAFETY: see `area`.
@@ -273,6 +285,7 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
 
     let frame = module.define_class("Frame", object)?;
     frame.define_method("area", method!(RFrame::area, 0))?;
+    frame.define_method("render_full", method!(RFrame::render_full, -1))?;
     frame.define_method("render_widget", method!(RFrame::render_widget, 2))?;
     frame.define_method("render_stateful_widget", method!(RFrame::render_stateful_widget, 3))?;
     frame.define_method("set_cursor_position", method!(RFrame::set_cursor_position, 2))?;

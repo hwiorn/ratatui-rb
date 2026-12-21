@@ -132,6 +132,10 @@ bundle exec ruby examples/tutorials/hello_ratatui.rb
 
 ## Profiling
 
+In 0.3.0, use `frame.render_full(widget)` or `frame.render_full(widget, state)`
+to draw over the current frame without allocating a Ruby `Rect`. Keep using
+`render_widget` and `render_stateful_widget` for subregions.
+
 After compiling, run on the same machine and Ruby build:
 
 ```sh
@@ -139,7 +143,8 @@ ruby -Ilib benchmark/profile.rb > baseline.json
 # Rebuild the extension after making a change.
 ruby -Ilib benchmark/profile.rb baseline.json > current.json
 # Class, microseconds/draw, Ruby objects/draw, output digest (30x16 test terminal).
-ruby -Ilib benchmark/frames.rb
+ruby -Ilib benchmark/frames.rb explicit
+ruby -Ilib benchmark/frames.rb full
 # Element styling: case, ns/op, Ruby objects/op (includes fresh style construction).
 ruby -Ilib benchmark/elements.rb
 # Snapshot exports: case, microseconds/op, shallow Ruby array bytes.

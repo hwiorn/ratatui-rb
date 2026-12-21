@@ -3,6 +3,9 @@
 require "digest"
 require "ratatui"
 
+mode = ARGV.fetch(0, "explicit")
+abort "usage: frames.rb [explicit|full]" unless %w[explicit full].include?(mode)
+full = mode == "full"
 w = Ratatui::Widgets
 list = w::List.new(%w[a b])
 table = w::Table.new([%w[a b]], [Ratatui::Constraint.length(2)] * 2)
@@ -21,7 +24,9 @@ begin
     widget, state = entry
     draw = lambda do
       terminal.draw do |frame|
-        if state
+        if full
+          state ? frame.render_full(widget, state) : frame.render_full(widget)
+        elsif state
           frame.render_stateful_widget(widget, frame.area, state)
         else
           frame.render_widget(widget, frame.area)
