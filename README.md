@@ -1,4 +1,4 @@
-# ratatui-rb
+# Ratatui for Ruby
 
 Build terminal interfaces in Ruby with native [Ratatui](https://ratatui.rs)
 widgets, layout and styling. The extension uses Magnus to bind Ratatui 0.30.1
