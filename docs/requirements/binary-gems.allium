@@ -10,5 +10,10 @@ rule InstalledVersion {
 
 rule GitHubRelease {
   when: VersionTag and AllNativeInstallsVerified
-  ensures: SixGems and DebugArchive and Checksums and NoRubyGemsPush
+  ensures: SourceAndVerifiedPlatformGems and DebugArchive and Checksums and NoRubyGemsPush
+}
+
+rule ExtendedTargets {
+  when: NativeMatrix
+  ensures: Ruby41Preview and AlpineX64 and AlpineArm64 and ArmHardFloat and WindowsArm64
 }

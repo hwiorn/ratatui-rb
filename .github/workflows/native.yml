@@ -19,6 +19,29 @@ jobs:
           - {os: macos-15, platform: arm64-darwin}
           - {os: macos-15-intel, platform: x86_64-darwin}
           - {os: windows-2022, platform: x64-mingw-ucrt}
+        include:
+          - ruby: '4.1'
+            target: {os: ubuntu-22.04, platform: x86_64-linux-gnu}
+          - ruby: '4.1'
+            target: {os: ubuntu-24.04-arm, platform: aarch64-linux-gnu}
+          - ruby: '4.1'
+            target: {os: macos-15, platform: arm64-darwin}
+          - ruby: '4.1'
+            target: {os: macos-15-intel, platform: x86_64-darwin}
+          - ruby: '4.0'
+            target: {os: ubuntu-latest, platform: x86_64-linux-musl, docker: true}
+          - ruby: '4.1'
+            target: {os: ubuntu-latest, platform: x86_64-linux-musl, docker: true}
+          - ruby: '4.0'
+            target: {os: ubuntu-24.04-arm, platform: aarch64-linux-musl, docker: true}
+          - ruby: '4.1'
+            target: {os: ubuntu-24.04-arm, platform: aarch64-linux-musl, docker: true}
+          - ruby: '4.0'
+            target: {os: ubuntu-24.04-arm, platform: arm-linux-gnueabihf, docker: true}
+          - ruby: '4.1'
+            target: {os: ubuntu-24.04-arm, platform: arm-linux-gnueabihf, docker: true}
+          - ruby: '4.0'
+            target: {os: windows-11-arm, platform: aarch64-mingw-ucrt}
     runs-on: ${{ matrix.target.os }}
     timeout-minutes: 40
     env:
@@ -29,11 +52,27 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: ruby/setup-ruby@v1
+      - if: matrix.target.platform == 'arm-linux-gnueabihf'
+        uses: docker/setup-qemu-action@v3
         with:
-          ruby-version: ${{ matrix.ruby }}
+          platforms: arm
+      - if: ${{ !matrix.target.docker }}
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby == '4.1' && '4.1.0-preview2' || matrix.ruby }}
           bundler-cache: true
-      - if: runner.os == 'Windows'
+      - if: matrix.target.platform == 'aarch64-mingw-ucrt'
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-pc-windows-gnullvm
+          $bin = (Get-Command clang.exe -All | Where-Object Source -Match 'clangarm64' | Select-Object -First 1).Source | Split-Path
+          $include = (Resolve-Path "$bin/../include").Path.Replace('\', '/')
+          "BINDGEN_EXTRA_CLANG_ARGS=--target=aarch64-w64-windows-gnu -isystem $include" >> $env:GITHUB_ENV
+          "CARGO_BUILD_TARGET=aarch64-pc-windows-gnullvm" >> $env:GITHUB_ENV
+          "CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER=clang" >> $env:GITHUB_ENV
+          $bin >> $env:GITHUB_PATH
+      - if: matrix.target.platform == 'x64-mingw-ucrt'
         shell: pwsh
         run: |
           rustup default stable-x86_64-pc-windows-gnu
@@ -42,12 +81,16 @@ jobs:
           if (!(Test-Path "$include/strings.h")) { throw "Missing MinGW headers: $include" }
           "BINDGEN_EXTRA_CLANG_ARGS=--target=x86_64-w64-windows-gnu -isystem $include" >> $env:GITHUB_ENV
           $bin >> $env:GITHUB_PATH
-      - if: runner.os != 'Windows'
+      - if: runner.os != 'Windows' && !matrix.target.docker
         run: rustup default stable
-      - run: bundle exec rake compile
-      - shell: bash
-        run: ruby script/native.rb split "$PLATFORM"
-      - run: bundle exec rake spec
+      - if: matrix.target.docker
+        run: ABI=${{ matrix.ruby }} sh script/container.sh compile
+      - if: ${{ !matrix.target.docker }}
+        shell: bash
+        run: |
+          bundle exec rake compile
+          ruby script/native.rb split "$PLATFORM"
+          bundle exec rake spec
       - uses: actions/upload-artifact@v4
         with:
           name: ext-${{ env.PLATFORM }}-${{ matrix.ruby }}
@@ -66,7 +109,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [x86_64-linux-gnu, aarch64-linux-gnu, arm64-darwin, x86_64-darwin, x64-mingw-ucrt]
+        platform: [x86_64-linux-gnu, aarch64-linux-gnu, arm64-darwin, x86_64-darwin, x64-mingw-ucrt, x86_64-linux-musl, aarch64-linux-musl, arm-linux-gnueabihf, aarch64-mingw-ucrt]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -99,27 +142,52 @@ jobs:
           - {os: macos-15, platform: arm64-darwin}
           - {os: macos-15-intel, platform: x86_64-darwin}
           - {os: windows-2022, platform: x64-mingw-ucrt}
+        include:
+          - ruby: '4.1'
+            target: {os: ubuntu-22.04, platform: x86_64-linux-gnu}
+          - ruby: '4.1'
+            target: {os: ubuntu-24.04-arm, platform: aarch64-linux-gnu}
+          - ruby: '4.1'
+            target: {os: macos-15, platform: arm64-darwin}
+          - ruby: '4.1'
+            target: {os: macos-15-intel, platform: x86_64-darwin}
+          - ruby: '4.0'
+            target: {os: ubuntu-latest, platform: x86_64-linux-musl, docker: true}
+          - ruby: '4.1'
+            target: {os: ubuntu-latest, platform: x86_64-linux-musl, docker: true}
+          - ruby: '4.0'
+            target: {os: ubuntu-24.04-arm, platform: aarch64-linux-musl, docker: true}
+          - ruby: '4.1'
+            target: {os: ubuntu-24.04-arm, platform: aarch64-linux-musl, docker: true}
+          - ruby: '4.0'
+            target: {os: ubuntu-24.04-arm, platform: arm-linux-gnueabihf, docker: true}
+          - ruby: '4.1'
+            target: {os: ubuntu-24.04-arm, platform: arm-linux-gnueabihf, docker: true}
+          - ruby: '4.0'
+            target: {os: windows-11-arm, platform: aarch64-mingw-ucrt}
     runs-on: ${{ matrix.target.os }}
     steps:
-      - uses: ruby/setup-ruby@v1
+      - uses: actions/checkout@v6
         with:
-          ruby-version: ${{ matrix.ruby }}
+          persist-credentials: false
+      - if: matrix.target.platform == 'arm-linux-gnueabihf'
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - if: ${{ !matrix.target.docker }}
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby == '4.1' && '4.1.0-preview2' || matrix.ruby }}
       - uses: actions/download-artifact@v5
         with:
           name: gem-${{ matrix.target.platform }}
-      - shell: bash
+      - if: matrix.target.docker
+        run: PLATFORM=${{ matrix.target.platform }} ABI=${{ matrix.ruby }} sh script/container.sh verify
+      - if: ${{ !matrix.target.docker }}
+        shell: bash
         run: |
           gem install --local --no-document ./*.gem
-          ruby -rratatui -e '
-            spec = Gem.loaded_specs.fetch("ratatui-rb")
-            abort unless Ratatui.native_version == Ratatui::VERSION && spec.version.to_s == Ratatui::VERSION
-            abort unless spec.extensions.empty? && File.file?(File.join(spec.full_gem_path, "sig/ratatui.rbs"))
-            abi = RUBY_VERSION.split(".").first(2).join(".")
-            abort unless $LOADED_FEATURES.any? { |path| path.include?("/ratatui/#{abi}/ratatui_rb.") }
-            t = Ratatui::Terminal.test(5, 1)
-            t.draw { |frame| frame.render_widget("Hello", frame.area) }
-            abort unless t.buffer.lines == ["Hello"]
-            t.close'
+          ruby script/verify_native.rb
 
   release:
     needs: [compile, package, verify]
@@ -146,11 +214,11 @@ jobs:
       - name: Assemble release assets
         run: |
           test "$GITHUB_REF_NAME" = "v$(ruby -r ./lib/ratatui/version -e 'print Ratatui::VERSION')"
-          test "$(find debug -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 25
+          test "$(find debug -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 36
           gem build ratatui-rb.gemspec --strict --output "dist/ratatui-rb-${GITHUB_REF_NAME#v}.gem"
           tar -czf "dist/ratatui-rb-${GITHUB_REF_NAME#v}-symbols.tar.gz" -C debug .
           cd dist
-          test "$(ls -1 *.gem | wc -l)" -eq 6
+          test "$(ls -1 *.gem | wc -l)" -eq 10
           sha256sum *.gem *.tar.gz > SHA256SUMS
       - name: Publish GitHub Release
         env:
