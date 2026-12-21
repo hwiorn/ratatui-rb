@@ -1,0 +1,667 @@
+# RBS signatures for ratatui-rb.
+#
+# The native extension provides no Ruby source for RBS to infer from, so these
+# signatures are maintained by hand and kept in lock-step with the magnus
+# bindings in ext/ratatui_rb/src.
+
+module Ratatui
+  VERSION: String
+
+  # Version of the compiled native extension. Matches VERSION.
+  def self.native_version: () -> String
+
+  # A point in terminal cell coordinates.
+  class Position
+    def self.new: (Integer x, Integer y) -> Position
+    def x: () -> Integer
+    def y: () -> Integer
+    def ==: (untyped other) -> bool
+    def eql?: (untyped other) -> bool
+    def hash: () -> Integer
+    def to_s: () -> String
+    def inspect: () -> String
+  end
+
+  # A width/height pair in terminal cells.
+  class Size
+    def self.new: (Integer width, Integer height) -> Size
+    def width: () -> Integer
+    def height: () -> Integer
+    def area: () -> Integer
+    def ==: (untyped other) -> bool
+    def eql?: (untyped other) -> bool
+    def hash: () -> Integer
+    def to_s: () -> String
+    def inspect: () -> String
+  end
+
+  # Horizontal and vertical inset applied when shrinking a Rect.
+  class Margin
+    def self.new: (Integer horizontal, Integer vertical) -> Margin
+    def horizontal: () -> Integer
+    def vertical: () -> Integer
+    def ==: (untyped other) -> bool
+    def eql?: (untyped other) -> bool
+    def hash: () -> Integer
+    def to_s: () -> String
+    def inspect: () -> String
+  end
+
+  # A rectangular area in the terminal: position plus dimensions.
+  class Rect
+    def self.new: (Integer x, Integer y, Integer width, Integer height) -> Rect
+    def self.zero: () -> Rect
+    def x: () -> Integer
+    def y: () -> Integer
+    def width: () -> Integer
+    def height: () -> Integer
+    def left: () -> Integer
+    def right: () -> Integer
+    def top: () -> Integer
+    def bottom: () -> Integer
+    def area: () -> Integer
+    def empty?: () -> bool
+    def inner: (Margin margin) -> Rect
+    def outer: (Margin margin) -> Rect
+    def resize: (Size size) -> Rect
+    def union: (Rect other) -> Rect
+    def intersection: (Rect other) -> Rect
+    def intersects?: (Rect other) -> bool
+    def contains?: (Position position) -> bool
+    def clamp: (Rect other) -> Rect
+    def offset: (Integer dx, Integer dy) -> Rect
+    def as_size: () -> Size
+    def as_position: () -> Position
+    def ==: (untyped other) -> bool
+    def eql?: (untyped other) -> bool
+    def hash: () -> Integer
+    def to_s: () -> String
+    def inspect: () -> String
+  end
+
+  # Direction symbols accepted by Layout: `:horizontal` | `:vertical`.
+  type direction = Symbol
+
+  # Flex symbols accepted by Layout: `:legacy` | `:start` | `:end` |
+  # `:center` | `:space_between` | `:space_evenly` | `:space_around`.
+  type flex = Symbol
+
+  # A sizing rule for one slot of a Layout.
+  class Constraint
+    def self.length: (Integer cells) -> Constraint
+    def self.min: (Integer cells) -> Constraint
+    def self.max: (Integer cells) -> Constraint
+    def self.percentage: (Integer percent) -> Constraint
+    def self.ratio: (Integer numerator, Integer denominator) -> Constraint
+    def self.fill: (Integer factor) -> Constraint
+    def ==: (untyped other) -> bool
+    def eql?: (untyped other) -> bool
+    def hash: () -> Integer
+    def to_s: () -> String
+    def inspect: () -> String
+  end
+
+  # Splits a Rect into sub-areas according to a list of Constraints.
+  class Layout
+    def self.new: (direction direction, Array[Constraint] constraints) -> Layout
+    def self.vertical: (Array[Constraint] constraints) -> Layout
+    def self.horizontal: (Array[Constraint] constraints) -> Layout
+    def direction: (direction direction) -> Layout
+    def constraints: (Array[Constraint] constraints) -> Layout
+    def margin: (Integer cells) -> Layout
+    def horizontal_margin: (Integer cells) -> Layout
+    def vertical_margin: (Integer cells) -> Layout
+    def flex: (flex flex) -> Layout
+    def spacing: (Integer cells) -> Layout
+    def split: (Rect area) -> Array[Rect]
+    def ==: (untyped other) -> bool
+    def eql?: (untyped other) -> bool
+    def hash: () -> Integer
+    def inspect: () -> String
+  end
+
+  # Anything accepted where a color is expected: a Color, a named-color Symbol
+  # (e.g. `:light_blue`, `:reset`), or a String ("red" or "#rrggbb").
+  type color = Color | Symbol | String
+
+  # A text modifier as a Symbol (`:bold`) or an Array of them (`[:bold, :italic]`).
+  # Valid symbols: :bold :dim :italic :underlined :slow_blink :rapid_blink
+  # :reversed :hidden :crossed_out.
+  type modifier = Symbol | Array[Symbol]
+
+  # A terminal color: Reset, one of the 16 named colors, RGB, or a palette index.
+  class Color
+    def self.rgb: (Integer r, Integer g, Integer b) -> Color
+    def self.indexed: (Integer index) -> Color
+    def self.from_u32: (Integer packed) -> Color
+    def self.named: (Symbol name) -> Color
+    def self.parse: (String text) -> Color
+    def self.from_hsl: (Float hue, Float saturation, Float lightness) -> Color
+    def self.from_hsluv: (Float hue, Float saturation, Float lightness) -> Color
+    def ==: (untyped other) -> bool
+    def eql?: (untyped other) -> bool
+    def hash: () -> Integer
+    def to_s: () -> String
+    def inspect: () -> String
+  end
+
+  # Foreground/background colors plus text modifiers. Immutable: setters return
+  # a new Style.
+  class Style
+    def self.new: () -> Style
+    def self.reset: () -> Style
+    def fg: () -> Color?
+           | (color color) -> Style
+    def bg: () -> Color?
+           | (color color) -> Style
+    def underline_color: () -> Color?
+                        | (color color) -> Style
+    def add_modifier: (modifier modifiers) -> Style
+    def remove_modifier: (modifier modifiers) -> Style
+    def has_modifier?: (modifier modifiers) -> bool
+    def patch: (Style other) -> Style
+    def ==: (untyped other) -> bool
+    def eql?: (untyped other) -> bool
+    def hash: () -> Integer
+    def inspect: () -> String
+  end
+
+  # A single terminal cell: a symbol plus its Style. Immutable value builder;
+  # `set_*` methods return a new Cell.
+  class Cell
+    def self.new: (String symbol) -> Cell
+    def symbol: () -> String
+    def style: () -> Style
+    def set_symbol: (String symbol) -> Cell
+    def set_fg: (color color) -> Cell
+    def set_bg: (color color) -> Cell
+    def set_style: (Style style) -> Cell
+    def inspect: () -> String
+  end
+
+  # A rectangular grid of Cells. Mutable: setters write in place.
+  class Buffer
+    def self.empty: (Rect area) -> Buffer
+    def self.filled: (Rect area, Cell cell) -> Buffer
+    def area: () -> Rect
+    def content: () -> Array[Cell]
+    def cell: (Integer x, Integer y) -> Cell?
+    def set_string: (Integer x, Integer y, String string, Style style) -> void
+    def set_style: (Rect area, Style style) -> void
+    def set_cell: (Integer x, Integer y, Cell cell) -> void
+    def resize: (Rect area) -> void
+    def reset: () -> void
+    def inspect: () -> String
+  end
+
+  # Alignment symbol: `:left` | `:center` | `:right`.
+  type alignment = Symbol
+
+  # A styled run of text on one line.
+  class Span
+    def self.raw: (String content) -> Span
+    def self.new: (String content) -> Span
+    def self.styled: (String content, Style style) -> Span
+    def content: () -> String
+    def style: () -> Style
+    def width: () -> Integer
+    def set_style: (Style style) -> Span
+    def patch_style: (Style style) -> Span
+    def reset_style: () -> Span
+    def left_aligned: () -> Line
+    def centered: () -> Line
+    def right_aligned: () -> Line
+    def ==: (untyped other) -> bool
+    def eql?: (untyped other) -> bool
+    def hash: () -> Integer
+    def to_s: () -> String
+    def inspect: () -> String
+  end
+
+  # A line of text: a sequence of Spans with an optional alignment.
+  class Line
+    def self.raw: (String content) -> Line
+    def self.styled: (String content, Style style) -> Line
+    def self.new: (Array[Span] spans) -> Line
+    def spans: () -> Array[Span]
+    def style: () -> Style
+    def width: () -> Integer
+    def alignment: () -> alignment?
+    def set_style: (Style style) -> Line
+    def set_alignment: (alignment alignment) -> Line
+    def left_aligned: () -> Line
+    def centered: () -> Line
+    def right_aligned: () -> Line
+    def push_span: (Span span) -> Line
+    def patch_style: (Style style) -> Line
+    def reset_style: () -> Line
+    def ==: (untyped other) -> bool
+    def eql?: (untyped other) -> bool
+    def hash: () -> Integer
+    def to_s: () -> String
+    def inspect: () -> String
+  end
+
+  # The transient render surface yielded by Terminal#draw. Only valid inside
+  # the draw block; use afterwards raises RuntimeError.
+  class Frame
+    def area: () -> Rect
+    def render_widget: (untyped widget, Rect area) -> void
+    def render_stateful_widget: (untyped widget, Rect area, untyped state) -> void
+    def set_cursor_position: (Integer x, Integer y) -> void
+  end
+
+  # Owns the backend and drives rendering. `Terminal.new` uses the real
+  # crossterm backend; `Terminal.test` uses a headless backend for specs.
+  class Terminal
+    def self.new: () -> Terminal
+    def self.test: (Integer width, Integer height) -> Terminal
+    def draw: () { (Frame frame) -> void } -> void
+    def size: () -> Size
+    def clear: () -> void
+    def hide_cursor: () -> void
+    def show_cursor: () -> void
+    def buffer: () -> Buffer
+    def close: () -> void
+    def closed?: () -> bool
+  end
+
+  # Terminal input events from crossterm, as plain Hashes.
+  module Events
+    # True if an event is available within the timeout (milliseconds).
+    def self.poll: (Integer timeout_ms) -> bool
+    # Block for the next event, returned as a Hash keyed by Symbols, e.g.
+    # `{ type: :key, key: "q", modifiers: [:ctrl], kind: :press }`.
+    def self.read: () -> Hash[Symbol, untyped]
+    # Enable/disable mouse capture so `read` yields `type: :mouse` events.
+    def self.enable_mouse: () -> void
+    def self.disable_mouse: () -> void
+  end
+
+  module Widgets
+    # A box: borders, border type, titles, padding, style.
+    class Block
+      def self.new: () -> Block
+      def self.bordered: () -> Block
+      def borders: (Symbol | Array[Symbol] borders) -> Block
+      def border_type: (Symbol border_type) -> Block
+      def border_style: (Style style) -> Block
+      def style: (Style style) -> Block
+      def title: (Line | Span | String title) -> Block
+      def title_top: (Line | Span | String title) -> Block
+      def title_bottom: (Line | Span | String title) -> Block
+      def title_alignment: (alignment alignment) -> Block
+      def title_style: (Style style) -> Block
+      def padding: (Integer left, Integer right, Integer top, Integer bottom) -> Block
+      def inner: (Rect area) -> Rect
+      def shadow: (Shadow shadow) -> Block
+      # strategy: :replace | :exact | :fuzzy
+      def merge_borders: (Symbol strategy) -> Block
+      def render: (Rect area, Buffer buffer) -> void
+      def inspect: () -> String
+    end
+
+    # A drop shadow for a Block.
+    class Shadow
+      def self.overlay: () -> Shadow
+      def self.block: () -> Shadow
+      def self.light_shade: () -> Shadow
+      def self.medium_shade: () -> Shadow
+      def self.dark_shade: () -> Shadow
+      def style: (Style style) -> Shadow
+      def offset: (Integer dx, Integer dy) -> Shadow
+      def inspect: () -> String
+    end
+
+    # Fills an area with a repeated symbol.
+    class Fill
+      def self.new: (String symbol) -> Fill
+      def symbol: (String symbol) -> Fill
+      def style: (Style style) -> Fill
+      def render: (Rect area, Buffer buffer) -> void
+      def inspect: () -> String
+    end
+
+    # The Ratatui logo (`:tiny` or `:small`).
+    class Logo
+      def self.new: (Symbol size) -> Logo
+      def self.tiny: () -> Logo
+      def self.small: () -> Logo
+      def size: (Symbol size) -> Logo
+      def render: (Rect area, Buffer buffer) -> void
+      def inspect: () -> String
+    end
+
+    # The Ratatui mascot.
+    class Mascot
+      def self.new: () -> Mascot
+      # eye: :default | :red
+      def set_eye: (Symbol eye) -> Mascot
+      def render: (Rect area, Buffer buffer) -> void
+      def inspect: () -> String
+    end
+
+    # A paragraph of (optionally wrapped, aligned, scrolled) text.
+    class Paragraph
+      def self.new: (Text | Line | Span | String text) -> Paragraph
+      def block: (Block block) -> Paragraph
+      def style: (Style style) -> Paragraph
+      def alignment: (alignment alignment) -> Paragraph
+      def left_aligned: () -> Paragraph
+      def centered: () -> Paragraph
+      def right_aligned: () -> Paragraph
+      def wrap: (bool trim) -> Paragraph
+      def scroll: (Integer vertical, Integer horizontal) -> Paragraph
+      def render: (Rect area, Buffer buffer) -> void
+      def inspect: () -> String
+    end
+
+    # One entry in a List.
+    class ListItem
+      def self.new: (Text | Line | Span | String content) -> ListItem
+      def style: (Style style) -> ListItem
+      def height: () -> Integer
+      def width: () -> Integer
+    end
+
+    # Mutable selection/scroll state for a List, persisted across frames.
+    class ListState
+      def self.new: () -> ListState
+      def selected: () -> Integer?
+      def offset: () -> Integer
+      def select: (Integer? index) -> void
+      def select_next: () -> void
+      def select_previous: () -> void
+      def select_first: () -> void
+      def select_last: () -> void
+    end
+
+    # A vertical list of items with optional selection highlighting.
+    class List
+      def self.new: (Array[ListItem] items) -> List
+      def block: (Block block) -> List
+      def style: (Style style) -> List
+      def highlight_symbol: (Line | Span | String symbol) -> List
+      def highlight_style: (Style style) -> List
+      def repeat_highlight_symbol: (bool repeat) -> List
+      def highlight_spacing: (Symbol spacing) -> List
+      def direction: (Symbol direction) -> List
+      def scroll_padding: (Integer padding) -> List
+      def len: () -> Integer
+      def render: (Rect area, Buffer buffer) -> void
+      def render_stateful: (Rect area, Buffer buffer, ListState state) -> void
+      def inspect: () -> String
+    end
+
+    # A horizontal row of selectable tabs.
+    class Tabs
+      def self.new: (Array[Line | Span | String] titles) -> Tabs
+      def block: (Block block) -> Tabs
+      def select: (Integer? index) -> Tabs
+      def style: (Style style) -> Tabs
+      def highlight_style: (Style style) -> Tabs
+      def divider: (String divider) -> Tabs
+      def padding: (String left, String right) -> Tabs
+      def render: (Rect area, Buffer buffer) -> void
+      def inspect: () -> String
+    end
+
+    # A progress bar.
+    class Gauge
+      def self.new: () -> Gauge
+      def block: (Block block) -> Gauge
+      def percent: (Integer percent) -> Gauge
+      def ratio: (Float ratio) -> Gauge
+      def label: (String label) -> Gauge
+      def style: (Style style) -> Gauge
+      def gauge_style: (Style style) -> Gauge
+      def use_unicode: (bool unicode) -> Gauge
+      def render: (Rect area, Buffer buffer) -> void
+      def inspect: () -> String
+    end
+
+    # A single-line progress bar.
+    class LineGauge
+      def self.new: () -> LineGauge
+      def block: (Block block) -> LineGauge
+      def ratio: (Float ratio) -> LineGauge
+      def label: (String label) -> LineGauge
+      def style: (Style style) -> LineGauge
+      def filled_style: (Style style) -> LineGauge
+      def unfilled_style: (Style style) -> LineGauge
+      def render: (Rect area, Buffer buffer) -> void
+      def inspect: () -> String
+    end
+
+    # Clears (blanks) the cells it covers.
+    class Clear
+      def self.new: () -> Clear
+      def render: (Rect area, Buffer buffer) -> void
+      def inspect: () -> String
+    end
+
+    # One row of a Table.
+    class Row
+      def self.new: (Array[Text | Line | Span | String] cells) -> Row
+      def height: (Integer height) -> Row
+      def style: (Style style) -> Row
+      def inspect: () -> String
+    end
+
+    # Mutable selection/scroll state for a Table.
+    class TableState
+      def self.new: () -> TableState
+      def selected: () -> Integer?
+      def selected_column: () -> Integer?
+      def offset: () -> Integer
+      def select: (Integer? index) -> void
+      def select_column: (Integer? index) -> void
+      def select_next: () -> void
+      def select_previous: () -> void
+      def select_first: () -> void
+      def select_last: () -> void
+      def select_next_column: () -> void
+      def select_previous_column: () -> void
+      def select_first_column: () -> void
+      def select_last_column: () -> void
+    end
+
+    # A grid of rows sized by column Constraints.
+    class Table
+      def self.new: (Array[Row] rows, Array[Constraint] widths) -> Table
+      def header: (Row header) -> Table
+      def footer: (Row footer) -> Table
+      def block: (Block block) -> Table
+      def column_spacing: (Integer spacing) -> Table
+      def style: (Style style) -> Table
+      def row_highlight_style: (Style style) -> Table
+      def column_highlight_style: (Style style) -> Table
+      def cell_highlight_style: (Style style) -> Table
+      def highlight_symbol: (Text | Line | Span | String symbol) -> Table
+      # spacing: :always | :when_selected | :never
+      def highlight_spacing: (Symbol spacing) -> Table
+      # flex: :legacy | :start | :end | :center | :space_between | :space_evenly | :space_around
+      def flex: (Symbol flex) -> Table
+      def render: (Rect area, Buffer buffer) -> void
+      def render_stateful: (Rect area, Buffer buffer, TableState state) -> void
+      def inspect: () -> String
+    end
+
+    # Mutable position/length state for a Scrollbar.
+    class ScrollbarState
+      def self.new: (Integer content_length) -> ScrollbarState
+      def position: (Integer position) -> void
+      def get_position: () -> Integer
+      def content_length: (Integer content_length) -> void
+      def viewport_content_length: (Integer length) -> void
+      def prev: () -> void
+      def next: () -> void
+      def first: () -> void
+      def last: () -> void
+    end
+
+    # A scrollbar rendered alongside a scrollable area.
+    class Scrollbar
+      # orientation: :vertical_right | :vertical_left | :horizontal_bottom | :horizontal_top
+      def self.new: (Symbol orientation) -> Scrollbar
+      def orientation: (Symbol orientation) -> Scrollbar
+      def style: (Style style) -> Scrollbar
+      def thumb_style: (Style style) -> Scrollbar
+      def track_style: (Style style) -> Scrollbar
+      def begin_style: (Style style) -> Scrollbar
+      def end_style: (Style style) -> Scrollbar
+      def render_stateful: (Rect area, Buffer buffer, ScrollbarState state) -> void
+      def inspect: () -> String
+    end
+
+    # A single bar in a BarChart.
+    class Bar
+      def self.new: (Integer value) -> Bar
+      def value: (Integer value) -> Bar
+      def label: (Line | Span | String label) -> Bar
+      def style: (Style style) -> Bar
+      def value_style: (Style style) -> Bar
+      def text_value: (String text) -> Bar
+      def inspect: () -> String
+    end
+
+    # A labelled group of Bars.
+    class BarGroup
+      def self.new: (Array[Bar] bars) -> BarGroup
+      def label: (Line | Span | String label) -> BarGroup
+      def inspect: () -> String
+    end
+
+    # A bar chart of values.
+    class BarChart
+      def self.new: (Array[Bar] bars) -> BarChart
+      def data: (BarGroup group) -> BarChart
+      def block: (Block block) -> BarChart
+      def max: (Integer max) -> BarChart
+      def bar_width: (Integer width) -> BarChart
+      def bar_gap: (Integer gap) -> BarChart
+      def group_gap: (Integer gap) -> BarChart
+      def bar_style: (Style style) -> BarChart
+      def value_style: (Style style) -> BarChart
+      def label_style: (Style style) -> BarChart
+      def style: (Style style) -> BarChart
+      def direction: (Symbol direction) -> BarChart
+      def render: (Rect area, Buffer buffer) -> void
+      def inspect: () -> String
+    end
+
+    # A compact single-line chart of magnitudes.
+    class Sparkline
+      def self.new: () -> Sparkline
+      def data: (Array[Integer] data) -> Sparkline
+      def block: (Block block) -> Sparkline
+      def style: (Style style) -> Sparkline
+      def max: (Integer max) -> Sparkline
+      def absent_value_symbol: (String symbol) -> Sparkline
+      def absent_value_style: (Style style) -> Sparkline
+      def direction: (Symbol direction) -> Sparkline
+      def render: (Rect area, Buffer buffer) -> void
+      def inspect: () -> String
+    end
+
+    # An axis of a Chart.
+    class Axis
+      def self.new: () -> Axis
+      def title: (Line | Span | String title) -> Axis
+      def bounds: (Float min, Float max) -> Axis
+      def labels: (Array[Line | Span | String] labels) -> Axis
+      def style: (Style style) -> Axis
+      def labels_alignment: (alignment alignment) -> Axis
+      def inspect: () -> String
+    end
+
+    # A named series of (x, y) points for a Chart.
+    class Dataset
+      def self.new: () -> Dataset
+      def name: (String name) -> Dataset
+      def data: (Array[[Float, Float]] points) -> Dataset
+      # marker: :dot | :block | :bar | :braille | :half_block
+      def marker: (Symbol marker) -> Dataset
+      # graph_type: :scatter | :line | :bar | :area
+      def graph_type: (Symbol graph_type) -> Dataset
+      def style: (Style style) -> Dataset
+      def inspect: () -> String
+    end
+
+    # An X/Y chart plotting one or more Datasets.
+    class Chart
+      def self.new: (Array[Dataset] datasets) -> Chart
+      def x_axis: (Axis axis) -> Chart
+      def y_axis: (Axis axis) -> Chart
+      def block: (Block block) -> Chart
+      def style: (Style style) -> Chart
+      # position: nil | :top | :top_right | :top_left | :left | :right | :bottom | :bottom_right | :bottom_left
+      def legend_position: (Symbol? position) -> Chart
+      def render: (Rect area, Buffer buffer) -> void
+      def inspect: () -> String
+    end
+
+    # A shape drawn on a Canvas. Build via the constructors.
+    class Shape
+      def self.line: (Float x1, Float y1, Float x2, Float y2, color color) -> Shape
+      def self.rectangle: (Float x, Float y, Float width, Float height, color color) -> Shape
+      def self.circle: (Float x, Float y, Float radius, color color) -> Shape
+      def self.points: (Array[[Float, Float]] coords, color color) -> Shape
+      # resolution: :low | :high
+      def self.map: (Symbol resolution, color color) -> Shape
+      def inspect: () -> String
+    end
+
+    # A drawing surface mapping an (x, y) coordinate space onto cells.
+    class Canvas
+      def self.new: () -> Canvas
+      def x_bounds: (Float min, Float max) -> Canvas
+      def y_bounds: (Float min, Float max) -> Canvas
+      # marker: :dot | :block | :bar | :braille | :half_block
+      def marker: (Symbol marker) -> Canvas
+      def background_color: (color color) -> Canvas
+      def block: (Block block) -> Canvas
+      def shapes: (Array[Shape] shapes) -> Canvas
+      def render: (Rect area, Buffer buffer) -> void
+      def inspect: () -> String
+    end
+
+    # A month calendar with optional per-day highlights.
+    class Calendar
+      def self.new: (Integer year, Integer month, Integer day) -> Calendar
+      def add_event: (Integer year, Integer month, Integer day, Style style) -> Calendar
+      def show_surrounding: (Style style) -> Calendar
+      def show_weekdays_header: (Style style) -> Calendar
+      def show_month_header: (Style style) -> Calendar
+      def default_style: (Style style) -> Calendar
+      def block: (Block block) -> Calendar
+      def render: (Rect area, Buffer buffer) -> void
+      def inspect: () -> String
+    end
+  end
+
+  # Multi-line styled text: a sequence of Lines.
+  class Text
+    def self.raw: (String content) -> Text
+    def self.styled: (String content, Style style) -> Text
+    def self.new: (Array[Line] lines) -> Text
+    def lines: () -> Array[Line]
+    def style: () -> Style
+    def width: () -> Integer
+    def alignment: () -> alignment?
+    def set_style: (Style style) -> Text
+    def set_alignment: (alignment alignment) -> Text
+    def left_aligned: () -> Text
+    def centered: () -> Text
+    def right_aligned: () -> Text
+    def push_line: (Line line) -> Text
+    def push_span: (Span span) -> Text
+    def patch_style: (Style style) -> Text
+    def reset_style: () -> Text
+    def ==: (untyped other) -> bool
+    def eql?: (untyped other) -> bool
+    def hash: () -> Integer
+    def to_s: () -> String
+    def inspect: () -> String
+  end
+end

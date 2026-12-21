@@ -1,0 +1,13 @@
+/.omnia/
+/handoff/
+/.bundle/
+/vendor/
+/tmp/
+/target/
+/pkg/
+/Gemfile.lock
+*.gem
+*.bundle
+*.so
+*.dll
+*.dylib

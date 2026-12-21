@@ -1,0 +1,4 @@
+rule BuildSourceGem {
+  when: PushToMain or PullRequest
+  ensures: CompileAndTest and StrictGemBuild and ReadOnlyRepositoryAccess
+}

@@ -1,0 +1,84 @@
+# ratatui-rb
+
+Build terminal interfaces in Ruby with native [Ratatui](https://ratatui.rs)
+widgets, layout and styling. The extension uses Magnus to bind Ratatui 0.30.1
+directly. It needs neither a separate Ruby TUI framework nor an external process.
+
+## Installation
+
+The **gem name** is `ratatui-rb`; the **require path** is `ratatui`.
+The source gem compiles during installation. You need Ruby 3.1+ with development
+headers, Rust 1.88+ with Cargo, and a C toolchain.
+
+From a checkout, before the first RubyGems release:
+
+```sh
+gem build ratatui-rb.gemspec --strict
+gem install ./ratatui-rb-0.1.0.gem
+ruby -rratatui -e 'puts Ratatui.native_version'
+```
+
+Once published, use `gem install ratatui-rb` or add
+`gem "ratatui-rb", "~> 0.1.0"` to your Gemfile and run `bundle install`.
+
+## Your first screen
+
+Run this in a terminal. Press any key to quit. The screen redraws on resize,
+and `ensure` restores the terminal even if the block raises.
+
+```ruby
+require "ratatui"
+
+message = Ratatui::Widgets::Paragraph.new("Hello, Ruby! Press any key to exit.")
+terminal = Ratatui::Terminal.new
+begin
+  loop do
+    terminal.draw { |frame| frame.render_widget(message, frame.area) }
+    break if Ratatui::Events.read[:type] == :key
+  end
+ensure
+  terminal.close
+end
+```
+
+Use `frame.area` inside `draw`. A frame is valid only during its block.
+Calling `size`, `buffer`, `clear`, cursor methods, `close` or another `draw` on
+the same terminal inside that block raises `RuntimeError`.
+
+## Headless example
+
+```ruby
+require "ratatui"
+
+terminal = Ratatui::Terminal.test(5, 1)
+begin
+  terminal.draw do |frame|
+    frame.render_widget(Ratatui::Widgets::Paragraph.new("Hello"), frame.area)
+  end
+  buffer = terminal.buffer
+  puts 5.times.map { |x| buffer.cell(x, 0).symbol }.join
+ensure
+  terminal.close
+end
+```
+
+This prints `Hello` without a TTY. Read the buffer once per frame: each call
+returns a snapshot, not a live view.
+
+## Explore
+
+- [Installation and troubleshooting](docs/installation.md)
+- [Getting started](docs/getting-started.md) · [Guides and recipes](docs/README.md)
+- [Runnable examples](examples/) · [RBS signatures](sig/)
+
+## Development
+
+```sh
+bundle install
+bundle exec rake          # compile the extension and run RSpec
+bundle exec ruby examples/tutorials/hello_ratatui.rb
+```
+
+## License
+
+[MIT](LICENSE) © 2026 Tim Lee.

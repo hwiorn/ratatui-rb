@@ -1,0 +1,275 @@
+//! Bindings for `Terminal` and the transient `Frame`.
+//!
+//! `Terminal` wraps either a real crossterm terminal (`Terminal.new`) or a
+//! headless `TestBackend` (`Terminal.test`, for specs/CI). `Frame` is only
+//! valid inside the `draw { |frame| ... }` block; a generation counter turns
+//! any use after the block into a Ruby RuntimeError rather than undefined
+//! behavior (the sole `unsafe` in this module is guarded by that counter).
+
+use std::cell::{Cell, RefCell};
+use std::io::Stdout;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+use magnus::block::Proc;
+use magnus::{function, method, prelude::*, Error, RModule, Ruby, Value};
+use ratatui::backend::{Backend, CrosstermBackend, TestBackend};
+use ratatui::{Frame, Terminal};
+
+use crate::buffer::RBuffer;
+use crate::geometry::{RRect, RSize};
+use crate::widgets;
+
+#[magnus::wrap(class = "Ratatui::Frame", free_immediately, size)]
+pub struct RFrame {
+    frame_addr: usize,
+    created_gen: u64,
+    gen: Arc<AtomicU64>,
+}
+
+impl RFrame {
+    /// Returns the raw pointer to the yielded frame, after checking the
+    /// generation counter. Callers dereference it in a local `unsafe` block.
+    /// (Returning a `&mut` from `&self` here would be an aliasing hazard the
+    /// `mut_from_ref` lint rightly rejects, so we hand back the pointer.)
+    fn frame_ptr(&self, ruby: &Ruby) -> Result<*mut Frame<'static>, Error> {
+        if self.gen.load(Ordering::SeqCst) != self.created_gen {
+            return Err(Error::new(
+                ruby.exception_runtime_error(),
+                "Ratatui::Frame used outside of its draw block",
+            ));
+        }
+        Ok(self.frame_addr as *mut Frame<'static>)
+    }
+
+    fn area(ruby: &Ruby, rb_self: &Self) -> Result<RRect, Error> {
+        let ptr = rb_self.frame_ptr(ruby)?;
+        // SAFETY: the generation check in `frame_ptr` guarantees we are still
+        // inside the draw block that yielded this frame; the borrow lives only
+        // for this call and is not aliased.
+        let frame = unsafe { &mut *ptr };
+        Ok(RRect(frame.area()))
+    }
+
+    fn render_widget(ruby: &Ruby, rb_self: &Self, widget: Value, area: &RRect) -> Result<(), Error> {
+        let ptr = rb_self.frame_ptr(ruby)?;
+        // SAFETY: see `area`.
+        let frame = unsafe { &mut *ptr };
+        widgets::render_to_frame(ruby, widget, area.0, frame)
+    }
+
+    fn render_stateful_widget(
+        ruby: &Ruby,
+        rb_self: &Self,
+        widget: Value,
+        area: &RRect,
+        state: Value,
+    ) -> Result<(), Error> {
+        let ptr = rb_self.frame_ptr(ruby)?;
+        // SAFETY: see `area`.
+        let frame = unsafe { &mut *ptr };
+        widgets::render_stateful_to_frame(ruby, widget, area.0, state, frame)
+    }
+
+    fn set_cursor_position(ruby: &Ruby, rb_self: &Self, x: u16, y: u16) -> Result<(), Error> {
+        let ptr = rb_self.frame_ptr(ruby)?;
+        // SAFETY: see `area`.
+        let frame = unsafe { &mut *ptr };
+        frame.set_cursor_position((x, y));
+        Ok(())
+    }
+}
+
+enum TerminalKind {
+    Crossterm(Terminal<CrosstermBackend<Stdout>>),
+    Test(Terminal<TestBackend>),
+}
+
+#[magnus::wrap(class = "Ratatui::Terminal", free_immediately, size)]
+pub struct RTerminal {
+    inner: RefCell<TerminalKind>,
+    closed: Cell<bool>,
+}
+
+fn run_draw<B>(
+    terminal: &mut Terminal<B>,
+    proc: &Proc,
+    generation: &Arc<AtomicU64>,
+    block_result: &mut Result<(), Error>,
+) -> Result<(), String>
+where
+    B: Backend,
+    B::Error: core::fmt::Debug,
+{
+    terminal
+        .draw(|frame| {
+            let rframe = RFrame {
+                frame_addr: frame as *mut Frame as usize,
+                created_gen: generation.load(Ordering::SeqCst),
+                gen: generation.clone(),
+            };
+            *block_result = proc.call::<(RFrame,), Value>((rframe,)).map(|_| ());
+            generation.fetch_add(1, Ordering::SeqCst);
+        })
+        .map_err(|error| format!("{error:?}"))?;
+    Ok(())
+}
+
+impl RTerminal {
+    fn new(ruby: &Ruby) -> Result<Self, Error> {
+        let terminal = ratatui::try_init()
+            .map_err(|error| Error::new(ruby.exception_runtime_error(), error.to_string()))?;
+        Ok(Self {
+            inner: RefCell::new(TerminalKind::Crossterm(terminal)),
+            closed: Cell::new(false),
+        })
+    }
+
+    fn test(ruby: &Ruby, width: u16, height: u16) -> Result<Self, Error> {
+        let terminal = Terminal::new(TestBackend::new(width, height))
+            .map_err(|error| Error::new(ruby.exception_runtime_error(), format!("{error:?}")))?;
+        Ok(Self {
+            inner: RefCell::new(TerminalKind::Test(terminal)),
+            closed: Cell::new(false),
+        })
+    }
+
+    /// Guards operations that require a live terminal. After `close`, the
+    /// crossterm modes have been restored globally, so further drawing would
+    /// emit stray escape codes to a cooked-mode stdout; refuse it cleanly.
+    fn access(&self, ruby: &Ruby) -> Result<std::cell::RefMut<'_, TerminalKind>, Error> {
+        if self.closed.get() {
+            return Err(Error::new(
+                ruby.exception_runtime_error(),
+                "Terminal is closed",
+            ));
+        }
+        self.inner.try_borrow_mut()
+            .map_err(|_| Error::new(ruby.exception_runtime_error(), Self::BUSY))
+    }
+
+    const BUSY: &'static str = "Terminal is busy inside a draw block";
+
+    fn draw(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
+        let proc = ruby.block_proc()?;
+        let generation = Arc::new(AtomicU64::new(0));
+        let mut block_result: Result<(), Error> = Ok(());
+
+        let outcome = {
+            let mut inner = rb_self.access(ruby)?;
+            match &mut *inner {
+                TerminalKind::Crossterm(terminal) => {
+                    run_draw(terminal, &proc, &generation, &mut block_result)
+                }
+                TerminalKind::Test(terminal) => {
+                    run_draw(terminal, &proc, &generation, &mut block_result)
+                }
+            }
+        };
+
+        outcome.map_err(|message| Error::new(ruby.exception_runtime_error(), message))?;
+        block_result
+    }
+
+    fn size(ruby: &Ruby, rb_self: &Self) -> Result<RSize, Error> {
+        let inner = rb_self.access(ruby)?;
+        let size = match &*inner {
+            TerminalKind::Crossterm(terminal) => terminal.size().map_err(|e| format!("{e:?}")),
+            TerminalKind::Test(terminal) => terminal.size().map_err(|e| format!("{e:?}")),
+        }
+        .map_err(|message| Error::new(ruby.exception_runtime_error(), message))?;
+        Ok(RSize(size))
+    }
+
+    fn clear(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
+        let mut inner = rb_self.access(ruby)?;
+        match &mut *inner {
+            TerminalKind::Crossterm(terminal) => terminal.clear().map_err(|e| format!("{e:?}")),
+            TerminalKind::Test(terminal) => terminal.clear().map_err(|e| format!("{e:?}")),
+        }
+        .map_err(|message| Error::new(ruby.exception_runtime_error(), message))
+    }
+
+    fn hide_cursor(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
+        let mut inner = rb_self.access(ruby)?;
+        match &mut *inner {
+            TerminalKind::Crossterm(terminal) => terminal.hide_cursor().map_err(|e| format!("{e:?}")),
+            TerminalKind::Test(terminal) => terminal.hide_cursor().map_err(|e| format!("{e:?}")),
+        }
+        .map_err(|message| Error::new(ruby.exception_runtime_error(), message))
+    }
+
+    fn show_cursor(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
+        let mut inner = rb_self.access(ruby)?;
+        match &mut *inner {
+            TerminalKind::Crossterm(terminal) => terminal.show_cursor().map_err(|e| format!("{e:?}")),
+            TerminalKind::Test(terminal) => terminal.show_cursor().map_err(|e| format!("{e:?}")),
+        }
+        .map_err(|message| Error::new(ruby.exception_runtime_error(), message))
+    }
+
+    fn buffer(ruby: &Ruby, rb_self: &Self) -> Result<RBuffer, Error> {
+        let inner = rb_self.access(ruby)?;
+        match &*inner {
+            TerminalKind::Test(terminal) => {
+                Ok(RBuffer(RefCell::new(terminal.backend().buffer().clone())))
+            }
+            TerminalKind::Crossterm(_) => Err(Error::new(
+                ruby.exception_runtime_error(),
+                "Terminal#buffer is only available for test terminals",
+            )),
+        }
+    }
+
+    fn restore(&self) -> Result<(), String> {
+        if self.closed.get() {
+            return Ok(());
+        }
+        let inner = self.inner.try_borrow().map_err(|_| Self::BUSY.to_owned())?;
+        if matches!(&*inner, TerminalKind::Crossterm(_)) {
+            ratatui::try_restore().map_err(|error| error.to_string())?;
+        }
+        self.closed.set(true);
+        Ok(())
+    }
+
+    fn close(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
+        rb_self.restore().map_err(|message| Error::new(ruby.exception_runtime_error(), message))
+    }
+
+    fn closed(&self) -> bool {
+        self.closed.get()
+    }
+}
+
+impl Drop for RTerminal {
+    fn drop(&mut self) {
+        if let Err(message) = self.restore() {
+            eprintln!("ratatui-rb: terminal restore failed: {message}");
+        }
+    }
+}
+
+pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
+    let object = ruby.class_object();
+
+    let frame = module.define_class("Frame", object)?;
+    frame.define_method("area", method!(RFrame::area, 0))?;
+    frame.define_method("render_widget", method!(RFrame::render_widget, 2))?;
+    frame.define_method("render_stateful_widget", method!(RFrame::render_stateful_widget, 3))?;
+    frame.define_method("set_cursor_position", method!(RFrame::set_cursor_position, 2))?;
+
+    let terminal = module.define_class("Terminal", object)?;
+    terminal.define_singleton_method("new", function!(RTerminal::new, 0))?;
+    terminal.define_singleton_method("test", function!(RTerminal::test, 2))?;
+    terminal.define_method("draw", method!(RTerminal::draw, 0))?;
+    terminal.define_method("size", method!(RTerminal::size, 0))?;
+    terminal.define_method("clear", method!(RTerminal::clear, 0))?;
+    terminal.define_method("hide_cursor", method!(RTerminal::hide_cursor, 0))?;
+    terminal.define_method("show_cursor", method!(RTerminal::show_cursor, 0))?;
+    terminal.define_method("buffer", method!(RTerminal::buffer, 0))?;
+    terminal.define_method("close", method!(RTerminal::close, 0))?;
+    terminal.define_method("closed?", method!(RTerminal::closed, 0))?;
+
+    Ok(())
+}

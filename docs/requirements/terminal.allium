@@ -1,0 +1,5 @@
+rule RejectTerminalReentry {
+  when: TerminalOperation(terminal, operation)
+  requires: terminal.drawing and operation in {size, buffer, draw, clear, hide_cursor, show_cursor, close}
+  ensures: RuntimeError and not terminal.closed
+}
