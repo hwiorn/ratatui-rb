@@ -4,6 +4,11 @@ Build terminal interfaces in Ruby with native [Ratatui](https://ratatui.rs)
 widgets, layout and styling. The extension uses Magnus to bind Ratatui 0.30.1
 directly. It needs neither a separate Ruby TUI framework nor an external process.
 
+![Ratatui demo showing live gauges, event lists, a bar graph and a scatter plot](docs/assets/ratatui-terminal.png)
+
+Captured from [the Ruby demo](examples/apps/demo.rb) in a 108 × 32 terminal.
+Run `ruby examples/apps/demo.rb` after compiling the extension.
+
 ## Installation
 
 The **gem name** is `ratatui-rb`; the **require path** is `ratatui`.
