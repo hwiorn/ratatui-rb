@@ -271,6 +271,7 @@ module Ratatui
     def hide_cursor: () -> void
     def show_cursor: () -> void
     def buffer: () -> Buffer
+    def lines: () -> Array[String]
     def close: () -> void
     def closed?: () -> bool
   end

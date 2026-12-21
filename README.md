@@ -107,6 +107,25 @@ bundle exec rake          # compile the extension and run RSpec
 bundle exec ruby examples/tutorials/hello_ratatui.rb
 ```
 
+## Profiling
+
+After compiling, run on the same machine and Ruby build:
+
+```sh
+ruby -Ilib benchmark/profile.rb > baseline.json
+# Rebuild the extension after making a change.
+ruby -Ilib benchmark/profile.rb baseline.json > current.json
+ruby -Ilib benchmark/reuse.rb
+```
+
+The table on stderr ranks headless workloads by p95. Each sample averages
+10 operations; p50 and p95 use 31 samples after warmup. Ruby objects/op
+excludes Rust allocations. A p50 ratio below 1 is faster. Recheck noisy
+results before drawing conclusions. Different outputs invalidate comparison.
+The suite measures rendering, not terminal I/O. Use `terminal.lines` on the
+development branch for a text snapshot of a test terminal without cloning
+the complete styled buffer; use `terminal.buffer` when you need styles.
+
 ## License
 
 [MIT](LICENSE) © 2026 Tim Lee.

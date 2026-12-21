@@ -2,3 +2,8 @@ rule RepeatedRender {
   when: ReuseWidget
   ensures: SameCellsAndSelection and NoDeepCopyOfBorrowableWidget
 }
+
+rule TerminalSnapshot {
+  when: ReadLines(testTerminal)
+  ensures: IndependentRowsEqualBufferLines and NoIntermediateBufferClone
+}

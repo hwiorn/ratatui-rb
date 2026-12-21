@@ -32,7 +32,7 @@ module ExampleHelper
         handle&.call(event)
       end
       terminal.draw { |frame| view.call(frame) }
-      puts buffer_to_s(terminal.buffer)
+      puts buffer_to_s(terminal)
       terminal.close
       return
     end
@@ -45,7 +45,7 @@ module ExampleHelper
       dumps = []
       frames.times do |i|
         terminal.draw { |frame| view.call(frame) }
-        dumps << buffer_to_s(terminal.buffer) if ENV["RATATUI_RB_SMOKE_DUMP"]
+        dumps << buffer_to_s(terminal) if ENV["RATATUI_RB_SMOKE_DUMP"]
         tick&.call if i < frames - 1
       end
       puts dumps.join("\n---FRAME---\n") if ENV["RATATUI_RB_SMOKE_DUMP"]

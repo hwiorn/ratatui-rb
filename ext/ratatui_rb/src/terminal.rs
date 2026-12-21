@@ -208,6 +208,17 @@ impl RTerminal {
         .map_err(|message| Error::new(ruby.exception_runtime_error(), message))
     }
 
+    fn lines(ruby: &Ruby, rb_self: &Self) -> Result<Vec<String>, Error> {
+        let inner = rb_self.access(ruby)?;
+        match &*inner {
+            TerminalKind::Test(terminal) => Ok(RBuffer::snapshot_lines(terminal.backend().buffer())),
+            TerminalKind::Crossterm(_) => Err(Error::new(
+                ruby.exception_runtime_error(),
+                "Terminal#lines is only available for test terminals",
+            )),
+        }
+    }
+
     fn buffer(ruby: &Ruby, rb_self: &Self) -> Result<RBuffer, Error> {
         let inner = rb_self.access(ruby)?;
         match &*inner {
@@ -267,6 +278,7 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     terminal.define_method("clear", method!(RTerminal::clear, 0))?;
     terminal.define_method("hide_cursor", method!(RTerminal::hide_cursor, 0))?;
     terminal.define_method("show_cursor", method!(RTerminal::show_cursor, 0))?;
+    terminal.define_method("lines", method!(RTerminal::lines, 0))?;
     terminal.define_method("buffer", method!(RTerminal::buffer, 0))?;
     terminal.define_method("close", method!(RTerminal::close, 0))?;
     terminal.define_method("closed?", method!(RTerminal::closed, 0))?;

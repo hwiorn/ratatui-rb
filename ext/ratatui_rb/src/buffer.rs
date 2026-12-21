@@ -78,13 +78,22 @@ impl RBuffer {
     }
 
     fn lines(&self) -> Vec<String> {
-        let buffer = self.0.borrow();
+        Self::snapshot_lines(&self.0.borrow())
+    }
+
+    pub(crate) fn snapshot_lines(buffer: &Buffer) -> Vec<String> {
         let width = usize::from(buffer.area.width);
         if width == 0 {
             return vec![String::new(); usize::from(buffer.area.height)];
         }
         buffer.content().chunks(width)
-            .map(|row| row.iter().map(|cell| cell.symbol()).collect())
+            .map(|row| {
+                let mut line = String::with_capacity(width);
+                for cell in row {
+                    line.push_str(cell.symbol());
+                }
+                line
+            })
             .collect()
     }
 

@@ -32,3 +32,21 @@ RSpec.describe "Repeated rendering" do
     terminal&.close
   end
 end
+
+RSpec.describe "Test terminal snapshots" do
+  it "matches cell symbols including wide text and survives redraws" do
+    terminal = Ratatui::Terminal.test(12, 2)
+    terminal.draw { |frame| frame.render_widget("한글 é", frame.area) }
+    expected = terminal.buffer.lines
+    expect(terminal).not_to receive(:buffer)
+    rows = terminal.lines
+    terminal.draw { |frame| frame.render_widget("changed", frame.area) }
+    expect(rows).to eq(expected)
+    expect(terminal.lines).not_to eq(rows)
+    expect { terminal.draw { terminal.lines } }.to raise_error(RuntimeError, /draw block/)
+    terminal.close
+    expect { terminal.lines }.to raise_error(RuntimeError, /closed/)
+  ensure
+    terminal&.close
+  end
+end
