@@ -3,3 +3,8 @@ rule RejectTerminalReentry {
   requires: terminal.drawing and operation in {size, buffer, draw, clear, hide_cursor, show_cursor, close}
   ensures: RuntimeError and not terminal.closed
 }
+
+rule EfficientDraw {
+  when: DrawFrame
+  ensures: NoPerDrawProc and ExpireEscapedFrameOnReturnOrRaise and PreserveMissingBlockError
+}

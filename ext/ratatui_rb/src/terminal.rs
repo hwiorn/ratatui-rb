@@ -11,7 +11,6 @@ use std::io::Stdout;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use magnus::block::Proc;
 use magnus::{function, method, prelude::*, Error, RModule, Ruby, Value};
 use ratatui::backend::{Backend, CrosstermBackend, TestBackend};
 use ratatui::{Frame, Terminal};
@@ -89,11 +88,12 @@ enum TerminalKind {
 pub struct RTerminal {
     inner: RefCell<TerminalKind>,
     closed: Cell<bool>,
+    generation: Arc<AtomicU64>,
 }
 
 fn run_draw<B>(
     terminal: &mut Terminal<B>,
-    proc: &Proc,
+    ruby: &Ruby,
     generation: &Arc<AtomicU64>,
     block_result: &mut Result<(), Error>,
 ) -> Result<(), String>
@@ -108,7 +108,7 @@ where
                 created_gen: generation.load(Ordering::SeqCst),
                 gen: generation.clone(),
             };
-            *block_result = proc.call::<(RFrame,), Value>((rframe,)).map(|_| ());
+            *block_result = ruby.yield_value::<RFrame, Value>(rframe).map(|_| ());
             generation.fetch_add(1, Ordering::SeqCst);
         })
         .map_err(|error| format!("{error:?}"))?;
@@ -122,6 +122,7 @@ impl RTerminal {
         Ok(Self {
             inner: RefCell::new(TerminalKind::Crossterm(terminal)),
             closed: Cell::new(false),
+            generation: Arc::new(AtomicU64::new(0)),
         })
     }
 
@@ -131,6 +132,7 @@ impl RTerminal {
         Ok(Self {
             inner: RefCell::new(TerminalKind::Test(terminal)),
             closed: Cell::new(false),
+            generation: Arc::new(AtomicU64::new(0)),
         })
     }
 
@@ -151,18 +153,23 @@ impl RTerminal {
     const BUSY: &'static str = "Terminal is busy inside a draw block";
 
     fn draw(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
-        let proc = ruby.block_proc()?;
-        let generation = Arc::new(AtomicU64::new(0));
+        if !ruby.block_given() {
+            return Err(Error::new(ruby.exception_arg_error(), "tried to create Proc object without a block"));
+        }
+        // Never reuse a generation number while an escaped frame might exist.
+        if rb_self.generation.load(Ordering::SeqCst) == u64::MAX {
+            return Err(Error::new(ruby.exception_runtime_error(), "frame generation exhausted"));
+        }
         let mut block_result: Result<(), Error> = Ok(());
 
         let outcome = {
             let mut inner = rb_self.access(ruby)?;
             match &mut *inner {
                 TerminalKind::Crossterm(terminal) => {
-                    run_draw(terminal, &proc, &generation, &mut block_result)
+                    run_draw(terminal, ruby, &rb_self.generation, &mut block_result)
                 }
                 TerminalKind::Test(terminal) => {
-                    run_draw(terminal, &proc, &generation, &mut block_result)
+                    run_draw(terminal, ruby, &rb_self.generation, &mut block_result)
                 }
             }
         };

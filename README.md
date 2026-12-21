@@ -138,6 +138,8 @@ After compiling, run on the same machine and Ruby build:
 ruby -Ilib benchmark/profile.rb > baseline.json
 # Rebuild the extension after making a change.
 ruby -Ilib benchmark/profile.rb baseline.json > current.json
+# Class, microseconds/draw, Ruby objects/draw, output digest (30x16 test terminal).
+ruby -Ilib benchmark/frames.rb
 ruby -Ilib benchmark/reuse.rb
 # Compare equivalent 10,000-row inputs in separate processes.
 for kind in list table; do

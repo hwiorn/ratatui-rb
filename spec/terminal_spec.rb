@@ -56,3 +56,26 @@ RSpec.describe "Terminal re-entry" do
     expect(status.success?).to be(true), output
   end
 end
+
+RSpec.describe "draw block lifetime" do
+  let(:terminal) { Ratatui::Terminal.test(1, 1) }
+
+  after { terminal.close }
+
+  it "draws without allocating a Proc for each frame" do
+    10.times { terminal.draw {} }
+    before = GC.stat(:total_allocated_objects)
+    100.times { terminal.draw {} }
+    expect(GC.stat(:total_allocated_objects) - before).to be < 350
+  end
+
+  it "expires failed frames even during a later draw" do
+    escaped = nil
+    expect { terminal.draw { |frame| escaped = frame; raise "failed frame" } }.to raise_error("failed frame")
+    terminal.draw do |current|
+      expect { escaped.area }.to raise_error(RuntimeError, /draw block/)
+      expect(current.area.width).to eq(1)
+    end
+    expect { terminal.draw }.to raise_error(ArgumentError)
+  end
+end
