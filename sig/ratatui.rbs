@@ -223,7 +223,7 @@ module Ratatui
   class Line
     def self.raw: (String content) -> Line
     def self.styled: (String content, Style style) -> Line
-    def self.new: (Array[Span] spans) -> Line
+    def self.new: (Array[Span | String] spans) -> Line
     def spans: () -> Array[Span]
     def style: () -> Style
     def width: () -> Integer
@@ -664,7 +664,7 @@ module Ratatui
   class Text
     def self.raw: (String content) -> Text
     def self.styled: (String content, Style style) -> Text
-    def self.new: (Array[Line] lines) -> Text
+    def self.new: (Array[Line | Span | String] lines) -> Text
     def lines: () -> Array[Line]
     def style: () -> Style
     def width: () -> Integer

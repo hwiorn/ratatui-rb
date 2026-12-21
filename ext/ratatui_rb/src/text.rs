@@ -72,6 +72,9 @@ pub(crate) fn text_from_value(ruby: &Ruby, value: Value) -> Result<Text<'static>
 
 /// Coerce a Ruby value into an owned `Line`: accepts Line/Span/String.
 pub(crate) fn line_from_value(ruby: &Ruby, value: Value) -> Result<Line<'static>, Error> {
+    if magnus::RString::from_value(value).is_some() {
+        return Ok(Line::raw(String::try_convert(value)?));
+    }
     if let Some(line) = typed::<RLine>(ruby, &value)? {
         return Ok(line.0.clone());
     }
@@ -90,17 +93,20 @@ pub(crate) fn line_from_value(ruby: &Ruby, value: Value) -> Result<Line<'static>
 fn spans_vec(array: RArray) -> Result<Vec<Span<'static>>, Error> {
     let mut out = Vec::with_capacity(array.len());
     for index in 0..array.len() {
-        let span: &RSpan = array.entry(index as isize)?;
-        out.push(span.0.clone());
+        let value: Value = array.entry(index as isize)?;
+        if magnus::RString::from_value(value).is_some() {
+            out.push(Span::raw(String::try_convert(value)?));
+        } else {
+            out.push(<&RSpan>::try_convert(value)?.0.clone());
+        }
     }
     Ok(out)
 }
 
-fn lines_vec(array: RArray) -> Result<Vec<Line<'static>>, Error> {
+pub(crate) fn lines_vec(ruby: &Ruby, array: RArray) -> Result<Vec<Line<'static>>, Error> {
     let mut out = Vec::with_capacity(array.len());
     for index in 0..array.len() {
-        let line: &RLine = array.entry(index as isize)?;
-        out.push(line.0.clone());
+        out.push(line_from_value(ruby, array.entry(index as isize)?)?);
     }
     Ok(out)
 }
@@ -268,8 +274,8 @@ impl RText {
         Ok(Self(Text::styled(content, style_from_value(ruby, style)?)))
     }
 
-    fn new(lines: RArray) -> Result<Self, Error> {
-        Ok(Self(Text::from(lines_vec(lines)?)))
+    fn new(ruby: &Ruby, lines: RArray) -> Result<Self, Error> {
+        Ok(Self(Text::from(lines_vec(ruby, lines)?)))
     }
 
     fn lines(ruby: &Ruby, rb_self: &Self) -> RArray {

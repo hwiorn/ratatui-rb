@@ -120,12 +120,7 @@ impl RAxis {
 
     fn labels(ruby: &Ruby, rb_self: &Self, labels: RArray) -> Result<Self, Error> {
         let mut data = rb_self.0.clone();
-        let mut out = Vec::with_capacity(labels.len());
-        for index in 0..labels.len() {
-            let value: Value = labels.entry(index as isize)?;
-            out.push(line_from_value(ruby, value)?);
-        }
-        data.labels = out;
+        data.labels = crate::text::lines_vec(ruby, labels)?;
         Ok(Self(data))
     }
 

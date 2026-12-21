@@ -16,3 +16,8 @@ rule SizedElementSnapshots {
   when: ExportSpansLinesCellsOrRects
   ensures: PreserveOrderAndEmptyResults and IndependentArrays and ReserveKnownLength
 }
+
+rule DirectTextInputs {
+  when: BuildLineOrText
+  ensures: MixedStringAndStyledInputs and PreserveOrderingAndStyle and IndependentOfSourceMutation
+}

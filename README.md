@@ -152,6 +152,11 @@ ruby -Ilib benchmark/arrays.rb
 # 1,000 calendar events and 100,000 sparkline values: microseconds/redraw and output digest.
 ruby -Ilib benchmark/redraw.rb
 # Retain 64 selections over 10,000 titles or build 10,000 bars (0.3.0).
+# Compose 10,000 strings directly or wrap each in Span.raw / Line.raw first.
+for kind in line text; do
+  ruby -Ilib benchmark/compose.rb "$kind" wrapped
+  ruby -Ilib benchmark/compose.rb "$kind" direct
+done
 ruby -Ilib benchmark/builders.rb tabs
 for kind in chart group; do
   ruby -Ilib benchmark/builders.rb "$kind" wrapped

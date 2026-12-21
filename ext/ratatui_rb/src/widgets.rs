@@ -578,18 +578,9 @@ pub struct RTabs {
 
 unsafe impl Send for RTabs {}
 
-fn lines_vec(array: RArray, ruby: &Ruby) -> Result<Vec<ratatui::text::Line<'static>>, Error> {
-    let mut out = Vec::with_capacity(array.len());
-    for index in 0..array.len() {
-        let value: Value = array.entry(index as isize)?;
-        out.push(line_from_value(ruby, value)?);
-    }
-    Ok(out)
-}
-
 impl RTabs {
     fn new(ruby: &Ruby, titles: RArray) -> Result<Self, Error> {
-        let titles = lines_vec(titles, ruby)?;
+        let titles = crate::text::lines_vec(ruby, titles)?;
         let selected = (!titles.is_empty()).then_some(0);
         Ok(Self { body: Arc::new(Mutex::new(Tabs::new(titles))), selected })
     }
