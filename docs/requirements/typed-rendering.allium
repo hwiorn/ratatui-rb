@@ -1,0 +1,8 @@
+rule BufferSnapshot {
+  when: BufferLines(buffer)
+  ensures: rows.count = buffer.height and rows preserve cell symbols including spaces
+}
+rule TypedFrames {
+  when: Render(widget, state)
+  ensures: signatures pair each stateful widget with its state and rendering preserves widget values
+}

@@ -184,6 +184,7 @@ module Ratatui
     def self.empty: (Rect area) -> Buffer
     def self.filled: (Rect area, Cell cell) -> Buffer
     def area: () -> Rect
+    def lines: () -> Array[String]
     def content: () -> Array[Cell]
     def cell: (Integer x, Integer y) -> Cell?
     def set_string: (Integer x, Integer y, String string, Style style) -> void
@@ -242,12 +243,20 @@ module Ratatui
     def inspect: () -> String
   end
 
+  type widget = String | Span | Line | Text | Widgets::Block | Widgets::Paragraph
+              | Widgets::List | Widgets::Table | Widgets::Tabs | Widgets::Gauge
+              | Widgets::LineGauge | Widgets::Clear | Widgets::Fill | Widgets::Logo
+              | Widgets::Mascot | Widgets::BarChart | Widgets::Sparkline
+              | Widgets::Chart | Widgets::Canvas | Widgets::Calendar
+
   # The transient render surface yielded by Terminal#draw. Only valid inside
   # the draw block; use afterwards raises RuntimeError.
   class Frame
     def area: () -> Rect
-    def render_widget: (untyped widget, Rect area) -> void
-    def render_stateful_widget: (untyped widget, Rect area, untyped state) -> void
+    def render_widget: (widget widget, Rect area) -> void
+    def render_stateful_widget: (Widgets::List widget, Rect area, Widgets::ListState state) -> void
+                              | (Widgets::Table widget, Rect area, Widgets::TableState state) -> void
+                              | (Widgets::Scrollbar widget, Rect area, Widgets::ScrollbarState state) -> void
     def set_cursor_position: (Integer x, Integer y) -> void
   end
 
@@ -272,7 +281,11 @@ module Ratatui
     def self.poll: (Integer timeout_ms) -> bool
     # Block for the next event, returned as a Hash keyed by Symbols, e.g.
     # `{ type: :key, key: "q", modifiers: [:ctrl], kind: :press }`.
-    def self.read: () -> Hash[Symbol, untyped]
+    type key_event = { type: :key, key: String | Symbol, modifiers: Array[Symbol], kind: :press | :repeat | :release }
+    type mouse_event = { type: :mouse, action: Symbol, button: Symbol?, column: Integer, row: Integer, modifiers: Array[Symbol] }
+    type event = key_event | mouse_event | { type: :resize, width: Integer, height: Integer }
+               | { type: :focus_gained | :focus_lost | :unknown }
+    def self.read: () -> event
     # Enable/disable mouse capture so `read` yields `type: :mouse` events.
     def self.enable_mouse: () -> void
     def self.disable_mouse: () -> void

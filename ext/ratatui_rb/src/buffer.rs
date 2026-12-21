@@ -77,6 +77,17 @@ impl RBuffer {
         RRect(self.0.borrow().area)
     }
 
+    fn lines(&self) -> Vec<String> {
+        let buffer = self.0.borrow();
+        let width = usize::from(buffer.area.width);
+        if width == 0 {
+            return vec![String::new(); usize::from(buffer.area.height)];
+        }
+        buffer.content().chunks(width)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect())
+            .collect()
+    }
+
     fn content(ruby: &Ruby, rb_self: &Self) -> Result<magnus::RArray, Error> {
         let result = ruby.ary_new();
         for cell in rb_self.0.borrow().content() {
@@ -151,6 +162,7 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     buffer.define_singleton_method("empty", function!(RBuffer::empty, 1))?;
     buffer.define_singleton_method("filled", function!(RBuffer::filled, 2))?;
     buffer.define_method("area", method!(RBuffer::area, 0))?;
+    buffer.define_method("lines", method!(RBuffer::lines, 0))?;
     buffer.define_method("content", method!(RBuffer::content, 0))?;
     buffer.define_method("cell", method!(RBuffer::cell, 2))?;
     buffer.define_method("set_string", method!(RBuffer::set_string, 4))?;

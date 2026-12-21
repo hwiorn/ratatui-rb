@@ -1,0 +1,4 @@
+rule NativeArtifacts {
+  when: ManualBuild or VersionTag
+  ensures: NativeGemPerPlatform and AllRubyABIs and SeparateDebugArtifacts and NoAutomaticPush
+}

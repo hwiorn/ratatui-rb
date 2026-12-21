@@ -997,7 +997,7 @@ pub(crate) fn render_to_frame(
         return Ok(());
     }
     if let Ok(widget) = <&RList>::try_convert(value) {
-        frame.render_widget(widget.0.clone(), area);
+        frame.render_widget(&widget.0, area);
         return Ok(());
     }
     if let Ok(widget) = <&RTabs>::try_convert(value) {
@@ -1017,7 +1017,7 @@ pub(crate) fn render_to_frame(
         return Ok(());
     }
     if let Ok(widget) = <&RTable>::try_convert(value) {
-        frame.render_widget(widget.0.clone(), area);
+        frame.render_widget(&widget.0, area);
         return Ok(());
     }
     if let Ok(widget) = <&RFill>::try_convert(value) {
@@ -1089,14 +1089,14 @@ pub(crate) fn render_stateful_to_frame(
         let state = <&RListState>::try_convert(state).map_err(|_| {
             Error::new(ruby.exception_type_error(), "expected a Ratatui::Widgets::ListState")
         })?;
-        frame.render_stateful_widget(list.0.clone(), area, &mut state.0.borrow_mut());
+        frame.render_stateful_widget(&list.0, area, &mut state.0.borrow_mut());
         return Ok(());
     }
     if let Ok(table) = <&RTable>::try_convert(value) {
         let state = <&RTableState>::try_convert(state).map_err(|_| {
             Error::new(ruby.exception_type_error(), "expected a Ratatui::Widgets::TableState")
         })?;
-        frame.render_stateful_widget(table.0.clone(), area, &mut state.0.borrow_mut());
+        frame.render_stateful_widget(&table.0, area, &mut state.0.borrow_mut());
         return Ok(());
     }
     if let Ok(scrollbar) = <&RScrollbar>::try_convert(value) {

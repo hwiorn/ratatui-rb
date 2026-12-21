@@ -10,7 +10,7 @@ The **gem name** is `ratatui-rb`; the **require path** is `ratatui`.
 The source gem compiles during installation. You need Ruby 3.1+ with development
 headers, Rust 1.88+ with Cargo, and a C toolchain.
 
-From a checkout, before the first RubyGems release:
+From a checkout:
 
 ```sh
 gem build ratatui-rb.gemspec --strict
@@ -18,7 +18,7 @@ gem install ./ratatui-rb-0.1.0.gem
 ruby -rratatui -e 'puts Ratatui.native_version'
 ```
 
-Once published, use `gem install ratatui-rb` or add
+For the published source gem, use `gem install ratatui-rb` or add
 `gem "ratatui-rb", "~> 0.1.0"` to your Gemfile and run `bundle install`.
 
 ## Your first screen
@@ -70,6 +70,28 @@ returns a snapshot, not a live view.
 - [Installation and troubleshooting](docs/installation.md)
 - [Getting started](docs/getting-started.md) · [Guides and recipes](docs/README.md)
 - [Runnable examples](examples/) · [RBS signatures](sig/)
+
+## Types and completion
+
+Both source and binary gems carry [RBS declarations](sig/ratatui.rbs).
+In an RBS-aware editor, include the installed gem's `sig/` directory in the
+language server's signature paths. For Steep, add
+`signature File.join(Gem::Specification.find_by_name("ratatui-rb").full_gem_path, "sig")`
+inside your target when the signatures are not already loaded.
+`Terminal#draw` yields a typed `Frame`; stateful calls pair lists, tables and
+scrollbars with their respective state classes. On the development branch,
+`terminal.buffer.lines` returns an array of cell-symbol rows, including padding.
+
+## Native builds
+
+Run **Actions → Native gems → Run workflow** or push a version tag.
+Download the matching `gem-<platform>` artifact from a successful run,
+unzip it and run `gem install --local ./<filename>.gem`. Each contains
+CRuby 3.1–3.4 and 4.0 extensions. Targets are Linux glibc (x86_64, aarch64),
+macOS (Intel, Apple Silicon) and Windows x64 UCRT. Other targets need the
+source gem. For debugging, use the matching `symbols-<platform>-<ruby>`
+artifact from the same run (dSYM on macOS, .debug elsewhere).
+These builds do not publish to RubyGems.
 
 ## Development
 
