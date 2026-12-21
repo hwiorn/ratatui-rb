@@ -120,3 +120,41 @@ jobs:
             t.draw { |frame| frame.render_widget("Hello", frame.area) }
             abort unless t.buffer.lines == ["Hello"]
             t.close'
+
+  release:
+    needs: [compile, package, verify]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: gem-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: symbols-*
+          path: debug
+      - name: Assemble release assets
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(ruby -r ./lib/ratatui/version -e 'print Ratatui::VERSION')"
+          test "$(find debug -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 25
+          gem build ratatui-rb.gemspec --strict --output "dist/ratatui-rb-${GITHUB_REF_NAME#v}.gem"
+          tar -czf "dist/ratatui-rb-${GITHUB_REF_NAME#v}-symbols.tar.gz" -C debug .
+          cd dist
+          test "$(ls -1 *.gem | wc -l)" -eq 6
+          sha256sum *.gem *.tar.gz > SHA256SUMS
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "Ratatui for Ruby $GITHUB_REF_NAME" dist/*

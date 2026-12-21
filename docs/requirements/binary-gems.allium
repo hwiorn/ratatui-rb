@@ -7,3 +7,8 @@ rule InstalledVersion {
   when: NativeGemInstalled
   ensures: gem.version = ruby.version and ruby.version = extension.version
 }
+
+rule GitHubRelease {
+  when: VersionTag and AllNativeInstallsVerified
+  ensures: SixGems and DebugArchive and Checksums and NoRubyGemsPush
+}
