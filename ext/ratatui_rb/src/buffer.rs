@@ -86,15 +86,15 @@ impl RBuffer {
         if width == 0 {
             return vec![String::new(); usize::from(buffer.area.height)];
         }
-        buffer.content().chunks(width)
-            .map(|row| {
-                let mut line = String::with_capacity(width);
-                for cell in row {
-                    line.push_str(cell.symbol());
-                }
-                line
-            })
-            .collect()
+        buffer.content().chunks(width).map(Self::row_string).collect()
+    }
+
+    pub(crate) fn row_string(row: &[Cell]) -> String {
+        let mut line = String::with_capacity(row.len());
+        for cell in row {
+            line.push_str(cell.symbol());
+        }
+        line
     }
 
     fn content(ruby: &Ruby, rb_self: &Self) -> magnus::RArray {

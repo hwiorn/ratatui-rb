@@ -13,3 +13,8 @@ rule FullFrameRender {
   when: RenderFull(widget, optionalState)
   ensures: SameOutputAndStateAsExplicitArea and NoIntermediateRubyRect and RejectExpiredFrame
 }
+
+rule ScopedSnapshots {
+  when: ReadTerminalCellOrLine
+  ensures: TestBackendOnly and IndependentSnapshot and MatchFullSnapshot and NilOutsideArea and RejectClosedOrBusy
+}

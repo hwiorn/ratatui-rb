@@ -61,8 +61,8 @@ begin
   terminal.draw do |frame|
     frame.render_widget(Ratatui::Widgets::Paragraph.new("Hello"), frame.area)
   end
-  buffer = terminal.buffer
-  puts 5.times.map { |x| buffer.cell(x, 0).symbol }.join
+  puts terminal.lines.first
+  # On 0.3.0, use terminal.line(0) or terminal.cell(0, 0) for a partial snapshot.
 ensure
   terminal.close
 end
@@ -155,6 +155,8 @@ ruby -Ilib benchmark/elements.rb
 ruby -Ilib benchmark/arrays.rb
 # Build 64 fixed lengths: microseconds/op and Ruby objects/op, excluding layout solving.
 ruby -Ilib benchmark/lengths.rb
+# 200x60 test terminal: single-cell and single-row reads (µs/op, Ruby objects/op).
+ruby -Ilib benchmark/snapshots.rb
 # 1,000 calendar events and 100,000 sparkline values: microseconds/redraw and output digest.
 ruby -Ilib benchmark/redraw.rb
 # Retain 64 selections over 10,000 titles or build 10,000 bars (0.3.0).

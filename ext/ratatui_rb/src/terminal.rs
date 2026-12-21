@@ -15,7 +15,7 @@ use magnus::{function, method, prelude::*, Error, RModule, Ruby, Value};
 use ratatui::backend::{Backend, CrosstermBackend, TestBackend};
 use ratatui::{Frame, Terminal};
 
-use crate::buffer::RBuffer;
+use crate::buffer::{RBuffer, RCell};
 use crate::geometry::{RRect, RSize};
 use crate::widgets;
 
@@ -227,28 +227,38 @@ impl RTerminal {
         .map_err(|message| Error::new(ruby.exception_runtime_error(), message))
     }
 
-    fn lines(ruby: &Ruby, rb_self: &Self) -> Result<Vec<String>, Error> {
-        let inner = rb_self.access(ruby)?;
+    fn snapshot<T>(&self, ruby: &Ruby, method: &str, read: impl FnOnce(&ratatui::buffer::Buffer) -> T) -> Result<T, Error> {
+        let inner = self.access(ruby)?;
         match &*inner {
-            TerminalKind::Test(terminal) => Ok(RBuffer::snapshot_lines(terminal.backend().buffer())),
+            TerminalKind::Test(terminal) => Ok(read(terminal.backend().buffer())),
             TerminalKind::Crossterm(_) => Err(Error::new(
                 ruby.exception_runtime_error(),
-                "Terminal#lines is only available for test terminals",
+                format!("Terminal#{method} is only available for test terminals"),
             )),
         }
     }
 
-    fn buffer(ruby: &Ruby, rb_self: &Self) -> Result<RBuffer, Error> {
-        let inner = rb_self.access(ruby)?;
-        match &*inner {
-            TerminalKind::Test(terminal) => {
-                Ok(RBuffer(RefCell::new(terminal.backend().buffer().clone())))
+    fn cell(ruby: &Ruby, rb_self: &Self, x: u16, y: u16) -> Result<Option<RCell>, Error> {
+        rb_self.snapshot(ruby, "cell", |buffer| buffer.cell((x, y)).cloned().map(RCell))
+    }
+
+    fn line(ruby: &Ruby, rb_self: &Self, y: u16) -> Result<Option<String>, Error> {
+        rb_self.snapshot(ruby, "line", |buffer| {
+            if y >= buffer.area.height {
+                return None;
             }
-            TerminalKind::Crossterm(_) => Err(Error::new(
-                ruby.exception_runtime_error(),
-                "Terminal#buffer is only available for test terminals",
-            )),
-        }
+            let width = usize::from(buffer.area.width);
+            let start = usize::from(y) * width;
+            buffer.content().get(start..start + width).map(RBuffer::row_string)
+        })
+    }
+
+    fn lines(ruby: &Ruby, rb_self: &Self) -> Result<Vec<String>, Error> {
+        rb_self.snapshot(ruby, "lines", RBuffer::snapshot_lines)
+    }
+
+    fn buffer(ruby: &Ruby, rb_self: &Self) -> Result<RBuffer, Error> {
+        rb_self.snapshot(ruby, "buffer", |buffer| RBuffer(RefCell::new(buffer.clone())))
     }
 
     fn restore(&self) -> Result<(), String> {
@@ -298,6 +308,8 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     terminal.define_method("clear", method!(RTerminal::clear, 0))?;
     terminal.define_method("hide_cursor", method!(RTerminal::hide_cursor, 0))?;
     terminal.define_method("show_cursor", method!(RTerminal::show_cursor, 0))?;
+    terminal.define_method("cell", method!(RTerminal::cell, 2))?;
+    terminal.define_method("line", method!(RTerminal::line, 1))?;
     terminal.define_method("lines", method!(RTerminal::lines, 0))?;
     terminal.define_method("buffer", method!(RTerminal::buffer, 0))?;
     terminal.define_method("close", method!(RTerminal::close, 0))?;
