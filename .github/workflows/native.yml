@@ -220,9 +220,39 @@ jobs:
           cd dist
           test "$(ls -1 *.gem | wc -l)" -eq 10
           sha256sum *.gem *.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-gems
+          path: |
+            dist/*.gem
+            dist/SHA256SUMS
+          if-no-files-found: error
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
             --title "Ratatui for Ruby $GITHUB_REF_NAME" dist/*
+
+  publish:
+    needs: release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - uses: actions/download-artifact@v5
+        with:
+          name: verified-gems
+          path: dist
+      - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+      - run: ruby ../script/publish.rb
+        working-directory: dist

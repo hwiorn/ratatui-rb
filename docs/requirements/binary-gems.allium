@@ -1,6 +1,6 @@
 rule NativeArtifacts {
   when: ManualBuild or VersionTag
-  ensures: NativeGemPerPlatform and AllRubyABIs and SeparateDebugArtifacts and NoAutomaticPush
+  ensures: NativeGemPerPlatform and AllRubyABIs and SeparateDebugArtifacts and ManualBuildDoesNotPublish
 }
 
 rule InstalledVersion {
@@ -10,10 +10,15 @@ rule InstalledVersion {
 
 rule GitHubRelease {
   when: VersionTag and AllNativeInstallsVerified
-  ensures: SourceAndVerifiedPlatformGems and DebugArchive and Checksums and NoRubyGemsPush
+  ensures: SourceAndVerifiedPlatformGems and DebugArchive and Checksums and ChecksBeforePublishing
 }
 
 rule ExtendedTargets {
   when: NativeMatrix
   ensures: Ruby41Preview and AlpineX64 and AlpineArm64 and ArmHardFloat and WindowsArm64
+}
+
+rule TrustedPublisher {
+  when: SuccessfulGitHubRelease and VersionTag
+  ensures: ShortLivedOIDC and VerifiedChecksums and SkipIdenticalUploads and RejectConflicts
 }
