@@ -144,6 +144,8 @@ ruby -Ilib benchmark/frames.rb
 ruby -Ilib benchmark/elements.rb
 # Snapshot exports: case, microseconds/op, shallow Ruby array bytes.
 ruby -Ilib benchmark/arrays.rb
+# 1,000 calendar events and 100,000 sparkline values: microseconds/redraw and output digest.
+ruby -Ilib benchmark/redraw.rb
 ruby -Ilib benchmark/reuse.rb
 # Compare equivalent 10,000-row inputs in separate processes.
 for kind in list table; do

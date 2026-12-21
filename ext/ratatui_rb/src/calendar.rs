@@ -1,9 +1,9 @@
 //! Bindings for the calendar widget (`Monthly`).
 //!
-//! Dates are validated and stored at build time (as `time::Date`); the generic
-//! `Monthly` and its `CalendarEventStore` are assembled at render time. Day
-//! highlights are added with `add_event`.
+//! Monthly views borrow a shared event store. Only adding an event copies it.
 #![allow(clippy::wrong_self_convention)]
+
+use std::sync::Arc;
 
 use magnus::{function, method, prelude::*, Error, RModule, Ruby, Value};
 use ratatui::style::Style;
@@ -31,7 +31,7 @@ fn make_date(ruby: &Ruby, year: i32, month: u8, day: u8) -> Result<Date, Error> 
 #[derive(Clone)]
 struct CalendarData {
     display_date: Date,
-    events: Vec<(Date, Style)>,
+    events: Arc<CalendarEventStore>,
     show_surrounding: Option<Style>,
     show_weekdays_header: Option<Style>,
     show_month_header: Option<Style>,
@@ -49,7 +49,7 @@ impl RCalendar {
     fn new(ruby: &Ruby, year: i32, month: u8, day: u8) -> Result<Self, Error> {
         Ok(Self(CalendarData {
             display_date: make_date(ruby, year, month, day)?,
-            events: Vec::new(),
+            events: Arc::default(),
             show_surrounding: None,
             show_weekdays_header: None,
             show_month_header: None,
@@ -60,7 +60,9 @@ impl RCalendar {
 
     fn add_event(ruby: &Ruby, rb_self: &Self, year: i32, month: u8, day: u8, style: Value) -> Result<Self, Error> {
         let mut data = rb_self.0.clone();
-        data.events.push((make_date(ruby, year, month, day)?, style_from_value(ruby, style)?));
+        let date = make_date(ruby, year, month, day)?;
+        let style = style_from_value(ruby, style)?;
+        Arc::make_mut(&mut data.events).add(date, style);
         Ok(Self(data))
     }
 
@@ -95,11 +97,7 @@ impl RCalendar {
     }
 
     fn build_and_render(&self, area: ratatui::layout::Rect, buffer: &mut ratatui::buffer::Buffer) {
-        let mut events = CalendarEventStore::default();
-        for (date, style) in &self.0.events {
-            events.add(*date, *style);
-        }
-        let mut monthly = Monthly::new(self.0.display_date, events);
+        let mut monthly = Monthly::new(self.0.display_date, self.0.events.as_ref());
         if let Some(style) = self.0.show_surrounding {
             monthly = monthly.show_surrounding(style);
         }
@@ -159,4 +157,20 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     calendar.define_method("inspect", method!(RCalendar::inspect, 0))?;
 
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn calendar_variants_share_events() {
+    let calendar = CalendarData {
+        display_date: Date::MIN,
+        events: Arc::default(),
+        show_surrounding: None,
+        show_weekdays_header: None,
+        show_month_header: None,
+        default_style: None,
+        block: None,
+    };
+    let copy = calendar.clone();
+    assert!(std::ptr::eq(&*calendar.events, &*copy.events));
 }

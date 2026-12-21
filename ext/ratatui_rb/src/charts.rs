@@ -161,41 +161,43 @@ impl RBarChart {
 
 #[magnus::wrap(class = "Ratatui::Widgets::Sparkline", free_immediately, size)]
 #[derive(Clone)]
-pub struct RSparkline(pub Sparkline<'static>);
+// Keep the explicit override separate so replacing data recomputes automatic scaling.
+pub struct RSparkline(pub Sparkline<'static>, Option<u64>);
 
 unsafe impl Send for RSparkline {}
 
 impl RSparkline {
     fn new() -> Self {
-        Self(Sparkline::default())
+        Self(Sparkline::default(), None)
     }
 
     fn data(&self, data: Vec<u64>) -> Self {
-        Self(self.0.clone().data(data))
+        let max = self.1.unwrap_or_else(|| data.iter().copied().max().unwrap_or(1));
+        Self(self.0.clone().data(data).max(max), self.1)
     }
 
     fn block(&self, block: &RBlock) -> Self {
-        Self(self.0.clone().block(block.0.clone()))
+        Self(self.0.clone().block(block.0.clone()), self.1)
     }
 
     fn style(ruby: &Ruby, rb_self: &Self, style: Value) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().style(style_from_value(ruby, style)?)))
+        Ok(Self(rb_self.0.clone().style(style_from_value(ruby, style)?), rb_self.1))
     }
 
     fn max(&self, max: u64) -> Self {
-        Self(self.0.clone().max(max))
+        Self(self.0.clone().max(max), Some(max))
     }
 
     fn absent_value_symbol(&self, symbol: String) -> Self {
-        Self(self.0.clone().absent_value_symbol(symbol))
+        Self(self.0.clone().absent_value_symbol(symbol), self.1)
     }
 
     fn absent_value_style(ruby: &Ruby, rb_self: &Self, style: Value) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().absent_value_style(style_from_value(ruby, style)?)))
+        Ok(Self(rb_self.0.clone().absent_value_style(style_from_value(ruby, style)?), rb_self.1))
     }
 
     fn direction(ruby: &Ruby, rb_self: &Self, direction: Symbol) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().direction(render_direction_from_symbol(ruby, direction)?)))
+        Ok(Self(rb_self.0.clone().direction(render_direction_from_symbol(ruby, direction)?), rb_self.1))
     }
 
     fn render(&self, area: &RRect, buffer: &RBuffer) {
@@ -254,4 +256,14 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     sparkline.define_method("inspect", method!(RSparkline::inspect, 0))?;
 
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn sparkline_precomputes_scale_and_respects_explicit_max() {
+    let first = RSparkline::new().data(vec![8, 3]);
+    assert_eq!(first.0, Sparkline::default().data([8u64, 3]).max(8));
+    assert_eq!(first.data(vec![2]).0, Sparkline::default().data([2u64]).max(2));
+    assert_eq!(first.max(0).data(vec![3]).0, Sparkline::default().data([3u64]).max(0));
+    assert_eq!(first.data(vec![]).0, Sparkline::default().max(1));
 }

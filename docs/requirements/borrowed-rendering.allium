@@ -42,3 +42,8 @@ rule SharedChartSeries {
   when: DeriveChartAxes
   ensures: ShareDatasetMetadata and PreserveSeriesOrder
 }
+
+rule RepeatedDataWidgets {
+  when: RedrawCalendarOrSparkline
+  ensures: ReuseCalendarEvents and PreserveEventOverrides and PrecomputeAutomaticMax and RespectExplicitMax
+}
