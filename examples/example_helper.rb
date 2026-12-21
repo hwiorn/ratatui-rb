@@ -54,6 +54,7 @@ module ExampleHelper
     end
 
     setup&.call
+    setup_complete = true
     terminal = Ratatui::Terminal.new
     # Animated examples (those with a `tick`) need a steady frame rate, so the
     # loop redraws and ticks every interval regardless of input; non-animated
@@ -71,7 +72,7 @@ module ExampleHelper
     end
   ensure
     terminal&.close
-    teardown&.call
+    teardown&.call if setup_complete
   end
 
   NAMED_KEYS = %w[
