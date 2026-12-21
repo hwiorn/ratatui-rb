@@ -20,12 +20,12 @@ From a checkout:
 
 ```sh
 gem build ratatui-rb.gemspec --strict
-gem install ./ratatui-rb-0.2.0.gem
+gem install ./ratatui-rb-0.2.1.gem
 ruby -rratatui -e 'puts Ratatui.native_version'
 ```
 
 For the published gem, use `gem install ratatui-rb` or add
-`gem "ratatui-rb", "~> 0.2.0"` to your Gemfile and run `bundle install`.
+`gem "ratatui-rb", "~> 0.2.1"` to your Gemfile and run `bundle install`.
 
 ## Your first screen
 
