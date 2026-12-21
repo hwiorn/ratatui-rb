@@ -466,6 +466,10 @@ impl RListState {
         self.0.borrow().offset()
     }
 
+    fn set_offset(&self, offset: usize) {
+        *self.0.borrow_mut().offset_mut() = offset;
+    }
+
     fn select(&self, index: Option<usize>) {
         self.0.borrow_mut().select(index);
     }
@@ -487,11 +491,15 @@ impl RListState {
     }
 }
 
-fn list_items(array: RArray) -> Result<Vec<ListItem<'static>>, Error> {
+fn list_items(ruby: &Ruby, array: RArray) -> Result<Vec<ListItem<'static>>, Error> {
     let mut out = Vec::with_capacity(array.len());
     for index in 0..array.len() {
-        let item: &RListItem = array.entry(index as isize)?;
-        out.push(item.0.clone());
+        let value: Value = array.entry(index as isize)?;
+        if let Some(item) = crate::text::typed::<RListItem>(ruby, &value)? {
+            out.push(item.0.clone());
+        } else {
+            out.push(RListItem::new(ruby, value)?.0);
+        }
     }
     Ok(out)
 }
@@ -503,8 +511,8 @@ pub struct RList(pub List<'static>);
 unsafe impl Send for RList {}
 
 impl RList {
-    fn new(items: RArray) -> Result<Self, Error> {
-        Ok(Self(List::new(list_items(items)?)))
+    fn new(ruby: &Ruby, items: RArray) -> Result<Self, Error> {
+        Ok(Self(List::new(list_items(ruby, items)?)))
     }
 
     fn block(&self, block: &RBlock) -> Self {
@@ -787,6 +795,10 @@ impl RTableState {
         self.0.borrow().offset()
     }
 
+    fn set_offset(&self, offset: usize) {
+        *self.0.borrow_mut().offset_mut() = offset;
+    }
+
     fn select(&self, index: Option<usize>) {
         self.0.borrow_mut().select(index);
     }
@@ -828,11 +840,15 @@ impl RTableState {
     }
 }
 
-fn rows_vec(array: RArray) -> Result<Vec<Row<'static>>, Error> {
+fn rows_vec(ruby: &Ruby, array: RArray) -> Result<Vec<Row<'static>>, Error> {
     let mut out = Vec::with_capacity(array.len());
     for index in 0..array.len() {
-        let row: &RRow = array.entry(index as isize)?;
-        out.push(row.0.clone());
+        let value: Value = array.entry(index as isize)?;
+        if let Some(cells) = RArray::from_value(value) {
+            out.push(RRow::new(ruby, cells)?.0);
+        } else {
+            out.push(<&RRow>::try_convert(value)?.0.clone());
+        }
     }
     Ok(out)
 }
@@ -853,8 +869,8 @@ pub struct RTable(pub Table<'static>);
 unsafe impl Send for RTable {}
 
 impl RTable {
-    fn new(rows: RArray, widths: RArray) -> Result<Self, Error> {
-        Ok(Self(Table::new(rows_vec(rows)?, constraints_vec(widths)?)))
+    fn new(ruby: &Ruby, rows: RArray, widths: RArray) -> Result<Self, Error> {
+        Ok(Self(Table::new(rows_vec(ruby, rows)?, constraints_vec(widths)?)))
     }
 
     fn header(&self, header: &RRow) -> Self {
@@ -1223,6 +1239,7 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     list_state.define_singleton_method("new", function!(RListState::new, 0))?;
     list_state.define_method("selected", method!(RListState::selected, 0))?;
     list_state.define_method("offset", method!(RListState::offset, 0))?;
+    list_state.define_method("offset=", method!(RListState::set_offset, 1))?;
     list_state.define_method("select", method!(RListState::select, 1))?;
     list_state.define_method("select_next", method!(RListState::select_next, 0))?;
     list_state.define_method("select_previous", method!(RListState::select_previous, 0))?;
@@ -1294,6 +1311,7 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     table_state.define_method("selected", method!(RTableState::selected, 0))?;
     table_state.define_method("selected_column", method!(RTableState::selected_column, 0))?;
     table_state.define_method("offset", method!(RTableState::offset, 0))?;
+    table_state.define_method("offset=", method!(RTableState::set_offset, 1))?;
     table_state.define_method("select", method!(RTableState::select, 1))?;
     table_state.define_method("select_column", method!(RTableState::select_column, 1))?;
     table_state.define_method("select_next", method!(RTableState::select_next, 0))?;

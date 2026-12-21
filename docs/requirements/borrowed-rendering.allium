@@ -17,3 +17,13 @@ rule IndependentParagraphViews {
   when: ScrollParagraph
   ensures: SharedBody and IndependentOffsets and SameFrameAndBufferOutput
 }
+
+rule BulkCollectionInput {
+  when: BuildListOrTable
+  ensures: MixedNativeAndPlainInputs and IdenticalRenderedCells and IndependentOfSourceMutation
+}
+
+rule KnownViewport {
+  when: SetCollectionOffset
+  ensures: SelectionPreserved and RejectNegativeOffset and NormalRenderClamping
+}

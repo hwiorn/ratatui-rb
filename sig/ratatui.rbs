@@ -383,6 +383,7 @@ module Ratatui
       def self.new: () -> ListState
       def selected: () -> Integer?
       def offset: () -> Integer
+      def offset=: (Integer index) -> void
       def select: (Integer? index) -> void
       def select_next: () -> void
       def select_previous: () -> void
@@ -392,7 +393,7 @@ module Ratatui
 
     # A vertical list of items with optional selection highlighting.
     class List
-      def self.new: (Array[ListItem] items) -> List
+      def self.new: (Array[ListItem | Text | Line | Span | String] items) -> List
       def block: (Block block) -> List
       def style: (Style style) -> List
       def highlight_symbol: (Line | Span | String symbol) -> List
@@ -468,6 +469,7 @@ module Ratatui
       def selected: () -> Integer?
       def selected_column: () -> Integer?
       def offset: () -> Integer
+      def offset=: (Integer index) -> void
       def select: (Integer? index) -> void
       def select_column: (Integer? index) -> void
       def select_next: () -> void
@@ -482,7 +484,7 @@ module Ratatui
 
     # A grid of rows sized by column Constraints.
     class Table
-      def self.new: (Array[Row] rows, Array[Constraint] widths) -> Table
+      def self.new: (Array[Row | Array[Text | Line | Span | String]] rows, Array[Constraint] widths) -> Table
       def header: (Row header) -> Table
       def footer: (Row footer) -> Table
       def block: (Block block) -> Table

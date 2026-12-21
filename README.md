@@ -20,7 +20,7 @@ From a checkout:
 
 ```sh
 gem build ratatui-rb.gemspec --strict
-gem install ./ratatui-rb-0.2.1.gem
+gem install ./ratatui-rb-0.3.0.gem
 ruby -rratatui -e 'puts Ratatui.native_version'
 ```
 
@@ -71,6 +71,29 @@ end
 This prints `Hello` without a TTY. Read the buffer once per frame: each call
 returns a snapshot, not a live view.
 
+## Large collections (0.3.0 development build)
+
+Pass plain strings to a list and cell arrays to a table. Mix in styled
+`ListItem` or `Row` objects only where needed. Build widgets once, then
+reuse them as the selection changes.
+
+```ruby
+require "ratatui"
+
+widgets = Ratatui::Widgets
+list = widgets::List.new(["서울", "Busan"])
+table = widgets::Table.new([["서울", "1"], ["Busan", "2"]],
+                           [Ratatui::Constraint.length(12), Ratatui::Constraint.length(4)])
+state = widgets::TableState.new
+state.select(1)
+state.offset = 1
+```
+
+`ListState#offset=` and `TableState#offset=` set the first visible item
+or row, not the selection. Use them for large jumps when you know the
+viewport. Otherwise call `select` alone and let Ratatui adjust the offset.
+Reset a reused standalone buffer before redrawing a whole screen.
+
 ## Explore
 
 - [Installation and troubleshooting](docs/installation.md)
@@ -116,6 +139,11 @@ ruby -Ilib benchmark/profile.rb > baseline.json
 # Rebuild the extension after making a change.
 ruby -Ilib benchmark/profile.rb baseline.json > current.json
 ruby -Ilib benchmark/reuse.rb
+# Compare equivalent 10,000-row inputs in separate processes.
+for kind in list table; do
+  ruby -Ilib benchmark/collections.rb "$kind" wrapped
+  ruby -Ilib benchmark/collections.rb "$kind" direct
+done
 # Measure 64 retained scroll positions on a 10,000-line paragraph.
 # Use /usr/bin/time -v on Linux instead of -l (macOS).
 /usr/bin/time -l ruby -Ilib benchmark/scroll.rb

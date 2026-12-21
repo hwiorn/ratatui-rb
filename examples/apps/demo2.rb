@@ -87,20 +87,22 @@ end
 
 def recipe_tab(frame, app, area)
   recipe, ingredients = Ratatui::Layout.horizontal([C.length(44), C.min(0)]).split(area)
-  lines = RECIPE.map do |step, text|
-    Ratatui::Line.new([Ratatui::Span.styled(step, S.new.fg(WHITE).add_modifier(:bold)),
-                       Ratatui::Span.styled(text, S.new.fg(:gray))])
+  app[:recipe_steps] ||= begin
+    lines = RECIPE.map do |step, text|
+      Ratatui::Line.new([Ratatui::Span.styled(step, S.new.fg(WHITE).add_modifier(:bold)),
+                         Ratatui::Span.styled(text, S.new.fg(:gray))])
+    end
+    W::Paragraph.new(Ratatui::Text.new(lines)).wrap(true)
   end
-  frame.render_widget(W::Paragraph.new(Ratatui::Text.new(lines)).wrap(true), recipe)
+  frame.render_widget(app[:recipe_steps], recipe)
 
-  rows = INGREDIENTS.map { |qty, name| W::Row.new([qty, name]) }
-  state_tbl = W::TableState.new
-  state_tbl.select(app[:recipe_row])
-  table = W::Table.new(rows, [C.length(7), C.length(30)])
-                  .header(W::Row.new(%w[Qty Ingredient]).style(S.new.fg(LIGHT_YELLOW).add_modifier(:bold)))
-                  .row_highlight_style(S.new.add_modifier(:reversed))
-                  .block(W::Block.bordered.title("Ingredients"))
-  frame.render_stateful_widget(table, ingredients, state_tbl)
+  app[:ingredients] ||= W::Table.new(INGREDIENTS, [C.length(7), C.length(30)])
+                                .header(W::Row.new(%w[Qty Ingredient]).style(S.new.fg(LIGHT_YELLOW).add_modifier(:bold)))
+                                .row_highlight_style(S.new.add_modifier(:reversed))
+                                .block(W::Block.bordered.title("Ingredients"))
+  selection = app[:ingredient_state] ||= W::TableState.new
+  selection.select(app[:recipe_row])
+  frame.render_stateful_widget(app[:ingredients], ingredients, selection)
 end
 
 def email_tab(frame, app, area)
