@@ -12,6 +12,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 magnus = "0.8"
+rb-sys = { version = "0.9.128", features = ["stable-api-compiled-fallback"] }
 ratatui = { version = "0.30.1", features = ["scrolling-regions", "palette"] }
 # Pinned to the same version ratatui-core depends on so the `palette::Hsl` /
 # `Hsluv` types passed to `Color::from_hsl`/`from_hsluv` are identical.
