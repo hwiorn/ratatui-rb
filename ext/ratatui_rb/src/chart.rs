@@ -7,6 +7,8 @@
 //! wrapper that lives for the duration of the render call.
 #![allow(clippy::wrong_self_convention)]
 
+use std::sync::Arc;
+
 use magnus::{function, method, prelude::*, Error, RArray, RModule, Ruby, Symbol, Value};
 use ratatui::layout::Alignment;
 use ratatui::style::Style;
@@ -147,7 +149,7 @@ impl RAxis {
 #[derive(Clone, Default)]
 struct DatasetData {
     name: Option<String>,
-    data: Vec<(f64, f64)>,
+    data: Arc<Vec<(f64, f64)>>,
     marker: Option<Marker>,
     graph_type: Option<GraphType>,
     style: Option<Style>,
@@ -200,7 +202,7 @@ impl RDataset {
 
     fn data(&self, points: RArray) -> Result<Self, Error> {
         let mut data = self.0.clone();
-        data.data = points_from_array(points)?;
+        data.data = Arc::new(points_from_array(points)?);
         Ok(Self(data))
     }
 
@@ -366,4 +368,25 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     chart.define_method("inspect", method!(RChart::inspect, 0))?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chart_variants_share_points() {
+        let mut dataset = DatasetData {
+            data: vec![(1.0, 2.0)].into(),
+            ..Default::default()
+        };
+        let chart = RChart(ChartData {
+            datasets: vec![dataset.clone()],
+            ..Default::default()
+        });
+        let variant = chart.x_axis(&RAxis(AxisData::default()));
+        assert_eq!(dataset.data.as_ptr(), variant.0.datasets[0].data.as_ptr());
+        dataset.data = vec![(3.0, 4.0)].into();
+        assert_eq!(variant.0.datasets[0].data[0], (1.0, 2.0));
+    }
 }

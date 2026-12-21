@@ -147,6 +147,9 @@ done
 # Measure 64 retained scroll positions on a 10,000-line paragraph.
 # Use /usr/bin/time -v on Linux instead of -l (macOS).
 /usr/bin/time -l ruby -Ilib benchmark/scroll.rb
+# Derive 64 viewports over 100,000 points. Timing excludes input and rendering.
+/usr/bin/time -l ruby -Ilib benchmark/chart.rb chart
+/usr/bin/time -l ruby -Ilib benchmark/chart.rb canvas
 ```
 
 The table on stderr ranks headless workloads by p95. Each sample averages

@@ -27,3 +27,13 @@ rule KnownViewport {
   when: SetCollectionOffset
   ensures: SelectionPreserved and RejectNegativeOffset and NormalRenderClamping
 }
+
+rule SharedChartPoints {
+  when: DeriveChartOrDataset
+  ensures: ShareUnchangedPointStorage and IndependentReplacement and PreserveRenderedCells
+}
+
+rule SharedCanvasShapes {
+  when: DeriveCanvasBounds
+  ensures: ShareShapeStorage and SharePointStorage and PreserveRenderedCells
+}

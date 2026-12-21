@@ -7,6 +7,8 @@
 //! time) is constructed internally.
 #![allow(clippy::wrong_self_convention)]
 
+use std::sync::Arc;
+
 use magnus::{function, method, prelude::*, Error, RArray, RModule, Ruby, Symbol, Value};
 use ratatui::style::Color;
 use ratatui::symbols::Marker;
@@ -26,7 +28,7 @@ enum ShapeKind {
     Line { x1: f64, y1: f64, x2: f64, y2: f64, color: Color },
     Rectangle { x: f64, y: f64, width: f64, height: f64, color: Color },
     Circle { x: f64, y: f64, radius: f64, color: Color },
-    Points { coords: Vec<(f64, f64)>, color: Color },
+    Points { coords: Arc<Vec<(f64, f64)>>, color: Color },
     Map { resolution: MapResolution, color: Color },
 }
 
@@ -117,7 +119,7 @@ impl RShape {
             out.push((pair.entry::<f64>(0)?, pair.entry::<f64>(1)?));
         }
         Ok(Self(ShapeKind::Points {
-            coords: out,
+            coords: Arc::new(out),
             color: color_from_value(ruby, color)?,
         }))
     }
@@ -136,7 +138,7 @@ impl RShape {
 
 #[derive(Clone, Default)]
 struct CanvasData {
-    shapes: Vec<ShapeKind>,
+    shapes: Arc<Vec<ShapeKind>>,
     x_bounds: Option<[f64; 2]>,
     y_bounds: Option<[f64; 2]>,
     marker: Option<Marker>,
@@ -192,14 +194,14 @@ impl RCanvas {
             let shape: &RShape = shapes.entry(index as isize)?;
             out.push(shape.0.clone());
         }
-        data.shapes = out;
+        data.shapes = Arc::new(out);
         Ok(Self(data))
     }
 
     fn build_and_render(&self, area: ratatui::layout::Rect, buffer: &mut ratatui::buffer::Buffer) {
         let shapes = &self.0.shapes;
         let mut canvas = Canvas::default().paint(|ctx| {
-            for shape in shapes {
+            for shape in shapes.iter() {
                 shape.draw(ctx);
             }
         });
@@ -270,4 +272,24 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     canvas.define_method("inspect", method!(RCanvas::inspect, 0))?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canvas_variants_share_points_and_shapes() {
+        let coords = vec![(1.0, 2.0)];
+        let ptr = coords.as_ptr();
+        let shape = ShapeKind::Points { coords: coords.into(), color: Color::White };
+        let canvas = RCanvas(CanvasData {
+            shapes: vec![shape.clone()].into(),
+            ..Default::default()
+        });
+        let view = canvas.x_bounds(1.0, 5.0);
+        assert_eq!(canvas.0.shapes.as_ptr(), view.0.shapes.as_ptr());
+        let ShapeKind::Points { coords, .. } = &view.0.shapes[0] else { panic!("expected points") };
+        assert_eq!(ptr, coords.as_ptr());
+    }
 }
