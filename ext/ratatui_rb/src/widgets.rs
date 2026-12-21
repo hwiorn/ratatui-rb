@@ -59,7 +59,7 @@ fn border_from_symbol(ruby: &Ruby, symbol: Symbol) -> Result<Borders, Error> {
 }
 
 fn borders_from_value(ruby: &Ruby, value: Value) -> Result<Borders, Error> {
-    if let Ok(symbol) = Symbol::try_convert(value) {
+    if let Some(symbol) = Symbol::from_value(value) {
         return border_from_symbol(ruby, symbol);
     }
     if let Ok(array) = RArray::try_convert(value) {

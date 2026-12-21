@@ -45,11 +45,13 @@ fn named_color(ruby: &Ruby, symbol: Symbol) -> Result<Color, Error> {
 }
 
 pub(crate) fn color_from_value(ruby: &Ruby, value: Value) -> Result<Color, Error> {
-    if let Ok(color) = <&RColor>::try_convert(value) {
-        return Ok(color.0);
-    }
-    if let Ok(symbol) = Symbol::try_convert(value) {
+    if let Some(symbol) = Symbol::from_value(value) {
         return named_color(ruby, symbol);
+    }
+    if magnus::RString::from_value(value).is_none() {
+        if let Ok(color) = <&RColor>::try_convert(value) {
+            return Ok(color.0);
+        }
     }
     if let Ok(string) = String::try_convert(value) {
         return Color::from_str(&string)
@@ -85,7 +87,7 @@ fn modifier_from_symbol(ruby: &Ruby, symbol: Symbol) -> Result<Modifier, Error> 
 }
 
 fn modifier_from_value(ruby: &Ruby, value: Value) -> Result<Modifier, Error> {
-    if let Ok(symbol) = Symbol::try_convert(value) {
+    if let Some(symbol) = Symbol::from_value(value) {
         return modifier_from_symbol(ruby, symbol);
     }
     if let Ok(array) = RArray::try_convert(value) {

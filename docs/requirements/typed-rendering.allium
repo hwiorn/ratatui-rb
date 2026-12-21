@@ -6,3 +6,8 @@ rule TypedFrames {
   when: Render(widget, state)
   ensures: signatures pair each stateful widget with its state and rendering preserves widget values
 }
+
+rule ElementStyleInputs {
+  when: SetElementStyle
+  ensures: DirectSymbolAndStringColorPaths and PreserveColorCoercion and PreserveFlagArrays
+}

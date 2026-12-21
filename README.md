@@ -140,6 +140,8 @@ ruby -Ilib benchmark/profile.rb > baseline.json
 ruby -Ilib benchmark/profile.rb baseline.json > current.json
 # Class, microseconds/draw, Ruby objects/draw, output digest (30x16 test terminal).
 ruby -Ilib benchmark/frames.rb
+# Element styling: case, ns/op, Ruby objects/op (includes fresh style construction).
+ruby -Ilib benchmark/elements.rb
 ruby -Ilib benchmark/reuse.rb
 # Compare equivalent 10,000-row inputs in separate processes.
 for kind in list table; do
