@@ -22,3 +22,8 @@ rule TrustedPublisher {
   when: SuccessfulGitHubRelease and VersionTag
   ensures: ShortLivedOIDC and VerifiedChecksums and SkipIdenticalUploads and RejectConflicts
 }
+
+rule InstalledRuntime {
+  when: VerifyInstalledGem
+  ensures: VersionParity and NativeFullFrameAndStatefulRendering and ScopedSnapshots and BulkInputs
+}

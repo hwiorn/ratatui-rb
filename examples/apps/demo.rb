@@ -75,7 +75,7 @@ end
 
 def draw_gauges(frame, app, area)
   frame.render_widget(W::Block.bordered.title("Graphs"), area)
-  rows = Ratatui::Layout.vertical([C.length(2), C.length(3), C.length(2)]).margin(1).split(area)
+  rows = Ratatui::Layout.vertical([2, 3, 2]).margin(1).split(area)
   frame.render_widget(
     W::Gauge.new.gauge_style(S.new.fg(:magenta).bg(:black).add_modifier(%i[italic bold]))
             .use_unicode(true).label(format("%.1f%%", app[:progress] * 100)).ratio(app[:progress]),
@@ -96,17 +96,17 @@ def draw_charts(frame, app, area)
   left = Ratatui::Layout.vertical(Array.new(2) { C.percentage(50) }).split(chunks[0])
   lists = Ratatui::Layout.horizontal(Array.new(2) { C.percentage(50) }).split(left[0])
 
-  tasks = W::List.new(TASKS.map { |t| W::ListItem.new(t) })
+  tasks = W::List.new(TASKS)
                  .block(W::Block.bordered.title("List"))
                  .highlight_style(S.new.add_modifier(:bold)).highlight_symbol("> ")
   frame.render_stateful_widget(tasks, lists[0], app[:tasks])
 
   log_color = { "ERROR" => :magenta, "CRITICAL" => :red, "WARNING" => :yellow, "INFO" => :blue }
   logs = app[:logs].map do |evt, lvl|
-    W::ListItem.new(Ratatui::Line.new([
+    Ratatui::Line.new([
       Ratatui::Span.styled(lvl.ljust(9), S.new.fg(log_color[lvl])),
-      Ratatui::Span.raw(evt),
-    ]))
+      evt,
+    ])
   end
   frame.render_widget(W::List.new(logs).block(W::Block.bordered.title("List")), lists[1])
 
@@ -172,7 +172,7 @@ def draw_tab1(frame, app, area)
     style = status == "Up" ? S.new.fg(:green) : S.new.fg(:red).add_modifier(%i[rapid_blink crossed_out])
     W::Row.new([name, loc, status]).style(style)
   end
-  table = W::Table.new(rows, [C.length(15), C.length(15), C.length(10)])
+  table = W::Table.new(rows, [15, 15, 10])
                   .header(W::Row.new(%w[Server Location Status]).style(S.new.fg(:yellow)))
                   .block(W::Block.bordered.title("Servers"))
   frame.render_widget(table, chunks[0])
@@ -205,12 +205,14 @@ def draw_tab2(frame, _app, area)
   frame.render_widget(table, chunks[0])
 end
 
+page_layout = Ratatui::Layout.vertical([3, C.min(0)])
+tabs = W::Tabs.new(%w[Tab0 Tab1 Tab2])
+              .block(W::Block.bordered.title("Ratatui Demo"))
+              .highlight_style(S.new.fg(:yellow)).style(S.new.fg(:green))
+
 view = lambda do |frame|
-  top, body = Ratatui::Layout.vertical([C.length(3), C.min(0)]).split(frame.area)
-  tabs = W::Tabs.new(%w[Tab0 Tab1 Tab2])
-                .block(W::Block.bordered.title("Ratatui Demo"))
-                .highlight_style(S.new.fg(:yellow)).select(app[:tab]).style(S.new.fg(:green))
-  frame.render_widget(tabs, top)
+  top, body = page_layout.split(frame.area)
+  frame.render_widget(tabs.select(app[:tab]), top)
   case app[:tab]
   when 0 then draw_tab0(frame, app, body)
   when 1 then draw_tab1(frame, app, body)

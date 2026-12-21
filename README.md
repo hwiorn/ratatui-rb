@@ -25,7 +25,7 @@ ruby -rratatui -e 'puts Ratatui.native_version'
 ```
 
 For the published gem, use `gem install ratatui-rb` or add
-`gem "ratatui-rb", "~> 0.2.1"` to your Gemfile and run `bundle install`.
+`gem "ratatui-rb", "~> 0.3.0"` to your Gemfile and run `bundle install`.
 
 ## Your first screen
 
@@ -39,7 +39,7 @@ message = Ratatui::Widgets::Paragraph.new("Hello, Ruby! Press any key to exit.")
 terminal = Ratatui::Terminal.new
 begin
   loop do
-    terminal.draw { |frame| frame.render_widget(message, frame.area) }
+    terminal.draw { |frame| frame.render_full(message) }
     break if Ratatui::Events.read[:type] == :key
   end
 ensure
@@ -71,7 +71,7 @@ end
 This prints `Hello` without a TTY. Read the buffer once per frame: each call
 returns a snapshot, not a live view.
 
-## Large collections (0.3.0 development build)
+## Large collections (0.3.0)
 
 Pass plain strings to a list and cell arrays to a table. Mix in styled
 `ListItem` or `Row` objects only where needed. Build widgets once, then

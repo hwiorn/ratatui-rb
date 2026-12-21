@@ -16,29 +16,26 @@ contents = [
   "Render boldly, style with purpose.",
 ]
 
+layout = Ratatui::Layout.vertical([1, Ratatui::Constraint.fill(1)]).spacing(1)
+title = Ratatui::Line.new([
+  Ratatui::Span.styled("Tabs Widget", S.new.add_modifier(:bold)),
+  " (Press 'q' to quit, arrow keys to navigate tabs)",
+]).centered
+pages = contents.map { |text| W::Paragraph.new(text).alignment(:center).block(W::Block.bordered) }
+tabs = W::Tabs.new(%w[Tab1 Tab2 Tab3])
+              .style(S.new.fg(:white))
+              .highlight_style(S.new.fg(:magenta).bg(:black).add_modifier(:bold))
+              .divider("•").padding(" ", " ")
+views = pages.each_index.map { |index| tabs.select(index) }
+
 view = lambda do |frame|
-  top, main = Ratatui::Layout.vertical(
-    [Ratatui::Constraint.length(1), Ratatui::Constraint.fill(1)]
-  ).spacing(1).split(frame.area)
-
-  title = Ratatui::Line.new([
-    Ratatui::Span.styled("Tabs Widget", S.new.add_modifier(:bold)),
-    Ratatui::Span.raw(" (Press 'q' to quit, arrow keys to navigate tabs)"),
-  ]).centered
+  top, main = layout.split(frame.area)
   frame.render_widget(title, top)
+  frame.render_widget(pages[selected], main)
+  next if main.width < 2 || main.height.zero?
 
-  content = W::Paragraph.new(contents[selected]).alignment(:center).block(W::Block.bordered)
-  frame.render_widget(content, main)
-
-  # ratatui shifts the tabs down one row via `Offset`; we build the shifted Rect.
   tabs_area = Ratatui::Rect.new(main.x + 1, main.y, main.width - 1, 1)
-  tabs = W::Tabs.new(%w[Tab1 Tab2 Tab3])
-                .style(S.new.fg(:white))
-                .highlight_style(S.new.fg(:magenta).bg(:black).add_modifier(:bold))
-                .select(selected)
-                .divider("•")
-                .padding(" ", " ")
-  frame.render_widget(tabs, tabs_area)
+  frame.render_widget(views[selected], tabs_area)
 end
 
 handle = lambda do |event|

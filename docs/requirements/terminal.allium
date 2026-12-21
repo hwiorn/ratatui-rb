@@ -18,3 +18,8 @@ rule ScopedSnapshots {
   when: ReadTerminalCellOrLine
   ensures: TestBackendOnly and IndependentSnapshot and MatchFullSnapshot and NilOutsideArea and RejectClosedOrBusy
 }
+
+rule InteractiveRedraw {
+  when: RunInteractiveExample
+  ensures: InitialDraw and RedrawAfterInputOrResize and NoIdleRedrawUnlessAnimated and RestoreOnExit
+}

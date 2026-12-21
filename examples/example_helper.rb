@@ -56,13 +56,13 @@ module ExampleHelper
     setup&.call
     setup_complete = true
     terminal = Ratatui::Terminal.new
-    # Animated examples (those with a `tick`) need a steady frame rate, so the
-    # loop redraws and ticks every interval regardless of input; non-animated
-    # examples idle longer and just wait for the next key.
-    interval = tick ? 33 : 200
+    redraw = true
     loop do
-      terminal.draw { |frame| view.call(frame) }
-      if Ratatui::Events.poll(interval)
+      terminal.draw { |frame| view.call(frame) } if redraw
+      # Keep polling bounded even when a static view has nothing to redraw.
+      ready = Ratatui::Events.poll(tick ? 33 : 200)
+      redraw = ready || tick
+      if ready
         event = Ratatui::Events.read
         break if quit.call(event)
 

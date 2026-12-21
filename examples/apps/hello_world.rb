@@ -4,6 +4,5 @@
 
 require_relative "../example_helper"
 
-ExampleHelper.run(
-  view: ->(frame) { frame.render_widget(Ratatui::Widgets::Paragraph.new("Hello World! (press 'q' to quit)"), frame.area) }
-)
+message = Ratatui::Widgets::Paragraph.new("Hello World! (press 'q' to quit)")
+ExampleHelper.run(view: ->(frame) { frame.render_full(message) })
