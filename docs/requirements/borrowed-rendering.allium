@@ -12,3 +12,8 @@ rule StringDispatch {
   when: NativeStringInput
   ensures: NoFailedWidgetConversions and SameStyledOutput and PreserveStringCoercion
 }
+
+rule IndependentParagraphViews {
+  when: ScrollParagraph
+  ensures: SharedBody and IndependentOffsets and SameFrameAndBufferOutput
+}

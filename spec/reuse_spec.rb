@@ -50,3 +50,34 @@ RSpec.describe "Test terminal snapshots" do
     terminal&.close
   end
 end
+
+RSpec.describe "Shared paragraph views" do
+  it "keeps offsets independent across sibling, chained and styled views" do
+    area = Ratatui::Rect.new(0, 0, 8, 1)
+    buffer = Ratatui::Buffer.empty(area)
+    terminal = Ratatui::Terminal.test(8, 1)
+    base = Ratatui::Widgets::Paragraph.new("zero\none\ntwo")
+    first = base.scroll(1, 0)
+    second = first.scroll(2, 1)
+    second.render(area, buffer)
+    centered = first.centered
+    [[first, "one"], [base, "zero"], [second, "wo"], [centered, "   one"], [first, "one"]].each do |view, text|
+      buffer.reset
+      view.render(area, buffer)
+      terminal.draw { |frame| frame.render_widget(view, frame.area) }
+      expect(buffer.lines).to eq(terminal.lines)
+      expect(buffer.lines.first.rstrip).to eq(text)
+    end
+  ensure
+    terminal&.close
+  end
+
+  it "scrolls by visual lines after wrapping and retains the text after GC" do
+    view = Ratatui::Widgets::Paragraph.new("one two three").wrap(true).scroll(1, 0)
+    GC.start
+    area = Ratatui::Rect.new(0, 0, 5, 2)
+    buffer = Ratatui::Buffer.empty(area)
+    view.render(area, buffer)
+    expect(buffer.lines.map(&:rstrip)).to eq(%w[two three])
+  end
+end

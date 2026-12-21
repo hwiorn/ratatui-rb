@@ -116,6 +116,9 @@ ruby -Ilib benchmark/profile.rb > baseline.json
 # Rebuild the extension after making a change.
 ruby -Ilib benchmark/profile.rb baseline.json > current.json
 ruby -Ilib benchmark/reuse.rb
+# Measure 64 retained scroll positions on a 10,000-line paragraph.
+# Use /usr/bin/time -v on Linux instead of -l (macOS).
+/usr/bin/time -l ruby -Ilib benchmark/scroll.rb
 ```
 
 The table on stderr ranks headless workloads by p95. Each sample averages

@@ -7,6 +7,7 @@
 #![allow(clippy::wrong_self_convention)]
 
 use std::cell::RefCell;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use magnus::{function, method, prelude::*, Error, RArray, RModule, Ruby, Symbol, TryConvert, Value};
 use ratatui::layout::Rect;
@@ -323,49 +324,78 @@ impl RMascot {
 
 #[magnus::wrap(class = "Ratatui::Widgets::Paragraph", free_immediately, size)]
 #[derive(Clone)]
-pub struct RParagraph(pub Paragraph<'static>);
+pub struct RParagraph {
+    body: Arc<Mutex<Paragraph<'static>>>,
+    offset: (u16, u16),
+}
 
+// SAFETY: As with RBlock, only the binding's built-in shadow effects can
+// enter a paragraph. Views share the body exclusively through the mutex.
 unsafe impl Send for RParagraph {}
 
 impl RParagraph {
     fn new(ruby: &Ruby, text: Value) -> Result<Self, Error> {
-        Ok(Self(Paragraph::new(text_from_value(ruby, text)?)))
+        Ok(Self {
+            body: Arc::new(Mutex::new(Paragraph::new(text_from_value(ruby, text)?))),
+            offset: (0, 0),
+        })
     }
 
-    fn block(&self, block: &RBlock) -> Self {
-        Self(self.0.clone().block(block.0.clone()))
+    // Ratatui consumes the paragraph when changing its offset. Move it in
+    // place instead of copying the text, and keep the guard through rendering.
+    fn positioned(&self, ruby: &Ruby) -> Result<MutexGuard<'_, Paragraph<'static>>, Error> {
+        let mut body = self.body.try_lock().map_err(|error| {
+            Error::new(ruby.exception_runtime_error(), format!("Paragraph unavailable: {error}"))
+        })?;
+        *body = std::mem::take(&mut *body).scroll(self.offset);
+        Ok(body)
+    }
+
+    fn configured(&self, ruby: &Ruby, update: impl FnOnce(Paragraph<'static>) -> Paragraph<'static>) -> Result<Self, Error> {
+        let copy = self.positioned(ruby)?.clone();
+        Ok(Self {
+            body: Arc::new(Mutex::new(update(copy))),
+            offset: self.offset,
+        })
+    }
+
+    fn block(ruby: &Ruby, rb_self: &Self, block: &RBlock) -> Result<Self, Error> {
+        rb_self.configured(ruby, |p| p.block(block.0.clone()))
     }
 
     fn style(ruby: &Ruby, rb_self: &Self, style: Value) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().style(style_from_value(ruby, style)?)))
+        let style = style_from_value(ruby, style)?;
+        rb_self.configured(ruby, |p| p.style(style))
     }
 
     fn alignment(ruby: &Ruby, rb_self: &Self, alignment: Symbol) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().alignment(alignment_from_symbol(ruby, alignment)?)))
+        let alignment = alignment_from_symbol(ruby, alignment)?;
+        rb_self.configured(ruby, |p| p.alignment(alignment))
     }
 
-    fn left_aligned(&self) -> Self {
-        Self(self.0.clone().left_aligned())
+    fn left_aligned(ruby: &Ruby, rb_self: &Self) -> Result<Self, Error> {
+        rb_self.configured(ruby, Paragraph::left_aligned)
     }
 
-    fn centered(&self) -> Self {
-        Self(self.0.clone().centered())
+    fn centered(ruby: &Ruby, rb_self: &Self) -> Result<Self, Error> {
+        rb_self.configured(ruby, Paragraph::centered)
     }
 
-    fn right_aligned(&self) -> Self {
-        Self(self.0.clone().right_aligned())
+    fn right_aligned(ruby: &Ruby, rb_self: &Self) -> Result<Self, Error> {
+        rb_self.configured(ruby, Paragraph::right_aligned)
     }
 
-    fn wrap(&self, trim: bool) -> Self {
-        Self(self.0.clone().wrap(Wrap { trim }))
+    fn wrap(ruby: &Ruby, rb_self: &Self, trim: bool) -> Result<Self, Error> {
+        rb_self.configured(ruby, |p| p.wrap(Wrap { trim }))
     }
 
     fn scroll(&self, vertical: u16, horizontal: u16) -> Self {
-        Self(self.0.clone().scroll((vertical, horizontal)))
+        Self { body: Arc::clone(&self.body), offset: (vertical, horizontal) }
     }
 
-    fn render(&self, area: &RRect, buffer: &RBuffer) {
-        Widget::render(&self.0, area.0, &mut buffer.0.borrow_mut());
+    fn render(ruby: &Ruby, rb_self: &Self, area: &RRect, buffer: &RBuffer) -> Result<(), Error> {
+        Widget::render(&*rb_self.positioned(ruby)?, area.0, &mut buffer.0.borrow_mut());
+        Ok(())
     }
 
     fn inspect(&self) -> String {
@@ -997,7 +1027,7 @@ pub(crate) fn render_to_frame(
         return Ok(());
     }
     if let Some(widget) = crate::text::typed::<RParagraph>(ruby, &value)? {
-        frame.render_widget(&widget.0, area);
+        frame.render_widget(&*widget.positioned(ruby)?, area);
         return Ok(());
     }
     if let Some(widget) = crate::text::typed::<RList>(ruby, &value)? {
