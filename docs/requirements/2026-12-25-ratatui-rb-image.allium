@@ -1,0 +1,5 @@
+# ratatui-rb 이미지 크기 조절 requirements
+# 원장: docs/requirements/2026-12-24-ratatui-rb-stage0.ledger.json
+
+# REQ-RTUI-9
+default image-resize-native: PNG, JPEG, GIF, WebP, BMP 이미지의 바이트가 있다 AND Ratatui::ImageData.fit(bytes, max_width:, max_height:, max_bytes:)를 부른다 → 원본과 결과의 크기, 형식, 바이트를 돌려주고 한도 안이면 원본 바이트를 그대로 둔다
