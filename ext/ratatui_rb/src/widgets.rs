@@ -1033,11 +1033,13 @@ impl RScrollbar {
 
 /// Render whichever bound widget `value` wraps into `frame` at `area`. Extend
 /// the chain as new stateless widgets are added.
+/// `still_drawing` fails once the draw block that yielded `frame` has ended.
 pub(crate) fn render_to_frame(
     ruby: &Ruby,
     value: Value,
     area: Rect,
     frame: &mut Frame,
+    still_drawing: impl FnOnce() -> Result<(), Error>,
 ) -> Result<(), Error> {
     if magnus::RString::from_value(value).is_some() {
         frame.render_widget(Paragraph::new(String::try_convert(value)?), area);
@@ -1122,6 +1124,9 @@ pub(crate) fn render_to_frame(
         return Ok(());
     }
     if let Ok(string) = String::try_convert(value) {
+        // This conversion alone runs Ruby code, a `to_str`, which can switch
+        // fibers or threads and end the draw before the frame is used.
+        still_drawing()?;
         frame.render_widget(Paragraph::new(string), area);
         return Ok(());
     }

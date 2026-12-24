@@ -59,15 +59,15 @@ module ImageFixtures
   end
 
   # A one colour GIF. A clear code before every second pixel keeps each LZW code
-  # 3 bits wide.
-  def gif(width, height)
+  # 3 bits wide. frame is the size its one picture claims, when not the canvas's.
+  def gif(width, height, frame: [width, height])
     clear = 4
     stop = 5
     codes = Array.new(width * height, 1).each_slice(2).flat_map { |pair| [clear, *pair] } << stop
     data = [codes.map { |code| format("%03b", code).reverse }.join].pack("b*")
     blocks = data.bytes.each_slice(255).map { |block| [block.size, *block].pack("C*") }.join
     "GIF89a".b + [width, height, 0x80, 0, 0].pack("vvC3") + [0, 0, 0, 30, 30, 220].pack("C6") +
-      ",".b + [0, 0, width, height, 0, 2].pack("v4C2") + blocks + "\0;".b
+      ",".b + [0, 0, *frame, 0, 2].pack("v4C2") + blocks + "\0;".b
   end
 
   # A one colour lossless WebP: with one symbol per prefix code, pixels take no
@@ -708,6 +708,11 @@ RSpec.describe "Ratatui::ImageData.fit" do
     it "refuses a JPEG of separate scans whose decoding is estimated above 1 GB", :native_speed, skip: no_peaks do
       header = frame_headers(12_000, 9000, 3) + scan_header([1]) + "\xff\xd9".b
       expect_refused_unread(header, /12000x9000.*1 GB/)
+    end
+
+    # The canvas is within every limit, but the frame alone would be 1.6 GB.
+    it "refuses a GIF frame that needs more than the decoder may allocate", :native_speed, skip: no_peaks do
+      expect_refused_unread(gif(4, 4, frame: [20_000, 20_000]), /decode/i)
     end
 
     # 144 megapixels of 16 bit RGBA are 1.1 GB once decoded.

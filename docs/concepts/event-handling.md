@@ -147,9 +147,13 @@ With the protocol, keys also report `:repeat` and `:release`. The call waits up
 to 2 seconds for a terminal that never answers, with other threads running; an
 interrupt takes effect when the wait ends, and keys typed meanwhile arrive
 afterwards. Do not close the terminal during the call, or its answer goes to
-whatever reads next. A terminal that answers only half of the question hangs the
-call: no thread gets input after that, and the process cannot exit. On Windows
-the call returns false.
+whatever reads next. Call it before other threads draw: if the answer arrives
+while a `draw` block is open, the call raises `RuntimeError` (the terminal is
+busy) without turning the mode on, and can be made again. A terminal that
+answers only half of the question hangs the call: no thread gets input after
+that and `SIGTERM` does not end the process. If the terminal then closes, the
+process uses a whole CPU until `SIGKILL` ends it. On Windows the call returns
+false.
 
 ### Mouse events
 
@@ -235,6 +239,10 @@ end
 - A child forked while a thread waits gets no input.
 - While one thread waits, another thread's `poll` may answer false for input the
   first is about to take.
+- `read` and `poll` block the calling thread as a whole, so under a fiber
+  scheduler they stop every fiber on it. There, wait with
+  `$stdin.wait_readable(timeout)` and then `read` while `poll(0)` is true. Give
+  the wait a timeout, because a resize does not make `$stdin` readable.
 
 ## A complete example
 
