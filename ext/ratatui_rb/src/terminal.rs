@@ -12,9 +12,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use magnus::{
-    function, method, prelude::*,
+    function,
+    gc::Marker,
+    method,
+    prelude::*,
     scan_args::{get_kwargs, scan_args},
-    Error, RHash, RModule, Ruby, Value,
+    value::Opaque,
+    DataTypeFunctions, Error, RHash, RModule, Ruby, TypedData, Value,
 };
 use ratatui::backend::{Backend, CrosstermBackend, TestBackend};
 use ratatui::crossterm::event::{
@@ -24,7 +28,7 @@ use ratatui::crossterm::event::{
 use ratatui::crossterm::terminal::{
     supports_keyboard_enhancement, BeginSynchronizedUpdate, EndSynchronizedUpdate,
 };
-use ratatui::crossterm::{execute, Command};
+use ratatui::crossterm::{execute, queue, Command};
 use ratatui::text::Span;
 use ratatui::{Frame, Terminal};
 
@@ -34,11 +38,22 @@ use crate::geometry::{RRect, RSize};
 use crate::style::style_from_value;
 use crate::widgets;
 
-#[magnus::wrap(class = "Ratatui::Frame", free_immediately, size)]
+#[derive(TypedData)]
+#[magnus(class = "Ratatui::Frame", free_immediately, size, mark)]
 pub struct RFrame {
     frame_addr: usize,
     created_gen: u64,
     gen: Arc<AtomicU64>,
+    /// The fiber that runs the draw block. The frame is a local of ratatui's draw
+    /// on that fiber's stack, so the stack has to live as long as this object,
+    /// also when nothing else refers to a fiber suspended inside the block.
+    fiber: Opaque<Value>,
+}
+
+impl DataTypeFunctions for RFrame {
+    fn mark(&self, marker: &Marker) {
+        marker.mark(self.fiber);
+    }
 }
 
 impl RFrame {
@@ -71,7 +86,9 @@ impl RFrame {
         let frame = unsafe { &mut *ptr };
         let area = frame.area();
         match args {
-            [widget] => widgets::render_to_frame(ruby, *widget, area, frame),
+            [widget] => widgets::render_to_frame(ruby, *widget, area, frame, || {
+                rb_self.frame_ptr(ruby).map(drop)
+            }),
             [widget, state] => widgets::render_stateful_to_frame(ruby, *widget, area, *state, frame),
             _ => Err(Error::new(ruby.exception_arg_error(), "expected a widget and optional state")),
         }
@@ -81,7 +98,9 @@ impl RFrame {
         let ptr = rb_self.frame_ptr(ruby)?;
         // SAFETY: see `area`.
         let frame = unsafe { &mut *ptr };
-        widgets::render_to_frame(ruby, widget, area.0, frame)
+        widgets::render_to_frame(ruby, widget, area.0, frame, || {
+            rb_self.frame_ptr(ruby).map(drop)
+        })
     }
 
     fn render_stateful_widget(
@@ -160,14 +179,20 @@ pub struct RTerminal {
     keyboard_enhancement: Cell<bool>,
 }
 
-/// Writes `command` only when that moves `mode` to `on`, so a mode is never
-/// entered twice and only an entered mode is left.
+/// Switches a terminal mode: queues `command` unless `mode` already is `on`, then
+/// sends what is queued. `mode` follows what was queued, not what was sent,
+/// because queued bytes go out with any later flush: a command that failed to
+/// send is still undone on close, and is never queued twice.
 fn switch_mode(mode: &Cell<bool>, on: bool, command: impl Command) -> io::Result<()> {
+    let mut out = stdout();
+    // With the buffer empty there is room for the command, so it is queued whole
+    // or not at all.
+    out.flush()?;
     if mode.get() != on {
-        execute!(stdout(), command)?;
+        queue!(out, command)?;
         mode.set(on);
     }
-    Ok(())
+    out.flush()
 }
 
 /// Reads `draw`'s only argument, the keyword `synchronized:`. A call without
@@ -197,6 +222,7 @@ where
                 frame_addr: frame as *mut Frame as usize,
                 created_gen: generation.load(Ordering::SeqCst),
                 gen: generation.clone(),
+                fiber: ruby.fiber_current().as_value().into(),
             };
             *block_result = ruby.yield_value::<RFrame, Value>(rframe).map(|_| ());
             generation.fetch_add(1, Ordering::SeqCst);
@@ -387,6 +413,10 @@ impl RTerminal {
             return Ok(false);
         }
         if rb_self.keyboard_enhancement.get() {
+            // The push of an earlier call may still be waiting to be sent.
+            stdout()
+                .flush()
+                .map_err(|error| Error::new(ruby.exception_runtime_error(), error.to_string()))?;
             return Ok(true);
         }
         crate::input_reader::prepare()

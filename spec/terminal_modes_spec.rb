@@ -327,3 +327,176 @@ RSpec.describe "Ratatui::Terminal synchronized draw", skip: (Gem.win_platform? &
     end
   end
 end
+
+# REQ-RTUI-2: a mode switch that could not be sent is still undone, and nothing is
+# undone that was never sent. stdout is made unwritable by pointing it at a file
+# that may not grow.
+RSpec.describe "Ratatui::Terminal input modes on a stdout that fails",
+               skip: (Gem.win_platform? && "needs a Unix PTY") do
+  let(:paste_on) { "\e[?2004h" }
+  let(:paste_off) { "\e[?2004l" }
+  let(:push) { "\e[>3u" }
+  let(:pop) { "\e[<1u" }
+  let(:paste) { /\e\[\?2004[hl]/ }
+  let(:keyboard) { /\e\[>3u|\e\[<1u/ }
+  let(:answer) { "\e[?0u\e[?62c" }
+
+  # A child with `t`, where `broken.call` makes stdout fail, `mend.call` undoes
+  # that, and `attempt` gives a call's value or its error message. `report` writes
+  # to the terminal itself.
+  def failing_stdout(body)
+    Tempfile.create("unwritable") do |file|
+      script = <<~RUBY
+        trap("XFSZ", "IGNORE")
+        TERMINAL = $stdout.dup
+        TERMINAL.sync = true
+        unlimited, hard = Process.getrlimit(:FSIZE)
+        broken = lambda do
+          $stdout.reopen(File.open(#{file.path.inspect}, "w"))
+          Process.setrlimit(:FSIZE, 0, hard)
+        end
+        mend = lambda do
+          Process.setrlimit(:FSIZE, unlimited, hard)
+          $stdout.reopen(TERMINAL)
+        end
+        attempt = lambda do |&call|
+          call.call
+        rescue RuntimeError => e
+          e.message[/File too large|Connection refused/] || e.message
+        end
+        report = ->(*values) { TERMINAL.write("|\#{values.join(",")}|") }
+        t = Ratatui::Terminal.new
+        #{body}
+      RUBY
+      yield script
+    end
+  end
+
+  def run_failing(body, keyboard: :supported)
+    failing_stdout(body) { |script| pty_run(script, keyboard: keyboard) }
+  end
+
+  it "turns bracketed paste off after an enable that failed to send" do
+    out = run_failing(<<~RUBY)
+      broken.call
+      failed = attempt.call { t.enable_bracketed_paste }
+      mend.call
+      t.close
+      report.call(failed)
+    RUBY
+    expect(out).to include("|File too large|")
+    expect(out.scan(paste)).to eq([paste_on, paste_off])
+  end
+
+  # The terminal answers the query only after stdout has been broken, so that the
+  # flags are what fails to send.
+  def run_failing_push(after)
+    body = <<~RUBY
+      asked = Thread.new { attempt.call { t.enable_keyboard_enhancement } }
+      sleep 0.3
+      broken.call
+      TERMINAL.write(#{PtyHelpers::READY.inspect})
+      first = asked.value
+      #{after}
+    RUBY
+    failing_stdout(body) { |script| pty_session(script, keyboard: :silent, input: answer) }
+  end
+
+  it "pops the keyboard flags after an enable that failed to send" do
+    out = run_failing_push(<<~RUBY)
+      mend.call
+      t.close
+      report.call(first)
+    RUBY
+    expect(out).to include("|File too large|")
+    expect(out.scan(keyboard)).to eq([push, pop])
+  end
+
+  it "sends an enable once however often it is retried" do
+    out = run_failing(<<~RUBY)
+      broken.call
+      first = attempt.call { t.enable_bracketed_paste }
+      second = attempt.call { t.enable_bracketed_paste }
+      mend.call
+      t.enable_bracketed_paste
+      t.close
+      report.call(first, second)
+    RUBY
+    expect(out).to include("|File too large,File too large|")
+    expect(out.scan(paste)).to eq([paste_on, paste_off])
+
+    out = run_failing_push(<<~RUBY)
+      second = attempt.call { t.enable_keyboard_enhancement }
+      mend.call
+      third = t.enable_keyboard_enhancement
+      t.close
+      report.call(first, second, third)
+    RUBY
+    expect(out).to include("|File too large,File too large,true|")
+    expect(out.scan(keyboard)).to eq([push, pop])
+  end
+
+  it "sends a disable that failed once, when the terminal closes" do
+    out = run_failing(<<~RUBY)
+      t.enable_bracketed_paste
+      t.enable_keyboard_enhancement
+      broken.call
+      first = attempt.call { t.disable_bracketed_paste }
+      second = attempt.call { t.disable_keyboard_enhancement }
+      mend.call
+      t.close
+      report.call(first, second)
+    RUBY
+    expect(out).to include("|File too large,File too large|")
+    expect(out.scan(paste)).to eq([paste_on, paste_off])
+    expect(out.scan(keyboard)).to eq([push, pop])
+  end
+
+  # A frame that could not be sent fills stdout's buffer, so what an enable adds
+  # may or may not stay in it. Either way no mode is popped that was not pushed.
+  it "pops no more than it pushed when stdout was already full of unsent output" do
+    full = 'attempt.call { t.draw { |f| f.render_full(("x" * 80 + "\n") * 24) } }'
+    out = run_failing(<<~RUBY)
+      broken.call
+      #{full}
+      attempt.call { t.enable_bracketed_paste }
+      mend.call
+      t.close
+    RUBY
+    expect(out.scan(paste_on).size).to eq(out.scan(paste_off).size)
+
+    body = <<~RUBY
+      asked = Thread.new { attempt.call { t.enable_keyboard_enhancement } }
+      sleep 0.3
+      broken.call
+      #{full}
+      TERMINAL.write(#{PtyHelpers::READY.inspect})
+      asked.join
+      mend.call
+      t.close
+    RUBY
+    out = failing_stdout(body) { |script| pty_session(script, keyboard: :silent, input: answer) }
+    expect(out.scan(push).size).to eq(out.scan(pop).size)
+  end
+
+  # A connected UDP socket that nothing listens to fails one write after a
+  # datagram: the mode reset fails here, and restoring the screen then succeeds.
+  it "raises when only turning a mode off fails on close",
+     skip: (!RUBY_PLATFORM.include?("linux") && "needs how Linux reports UDP errors") do
+    out = run_failing(<<~RUBY)
+      require "socket"
+      t.enable_bracketed_paste
+      port = UDPSocket.open do |taken|
+        taken.bind("127.0.0.1", 0)
+        taken.addr[1]
+      end
+      nobody = UDPSocket.new.tap { |socket| socket.connect("127.0.0.1", port) }
+      $stdout.reopen(nobody)
+      nobody.send("x", 0)
+      raised = attempt.call { t.close }
+      report.call(raised, t.closed?)
+      $stdout.reopen(TERMINAL)
+    RUBY
+    expect(out).to include("|Connection refused,false|")
+  end
+end

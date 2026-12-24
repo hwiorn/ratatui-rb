@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "open3"
+require "rbconfig"
 require_relative "support/pty"
 
 # REQ-RTUI-6: inside a draw block, cells already drawn can be read and given
@@ -133,5 +135,136 @@ RSpec.describe "Ratatui::Frame cells" do
     RUBY
     # 38;5;1 selects the red foreground; only control sequences may follow before "b".
     expect(out).to match(/a(\e\[[\d;]*[A-Za-z])*\e\[38;5;1[\d;]*m(\e\[[\d;]*[A-Za-z])*b/)
+  end
+end
+
+# A draw block suspended in a fiber keeps its frame on that fiber's stack, so the
+# stack has to last as long as the frame can be used. A failure here is a crash,
+# so each case runs in a child.
+RSpec.describe "Ratatui::Frame of a suspended draw block" do
+  # Leaves ratatui and `churn` to the script: churn overwrites the stack, frees
+  # what nothing refers to and, where it can, moves every movable object.
+  def run_child(script)
+    prelude = <<~RUBY
+      require "ratatui"
+      Process.setrlimit(:CORE, 0) if Process.const_defined?(:RLIMIT_CORE)
+      def recurse(depth) = depth.zero? ? nil : recurse(depth - 1)
+      def churn
+        recurse(200)
+        20.times { GC.start; Array.new(500) { Fiber.new { "x" * 100 }.resume } }
+        GC.compact if GC.respond_to?(:compact)
+      end
+    RUBY
+    lib = File.expand_path("../lib", __dir__)
+    output, status = Open3.capture2e(RbConfig.ruby, "-I", lib, "-e", prelude + script)
+    expect(status.success?).to be(true), output[0, 2000]
+    output
+  end
+
+  # Every frame method, then what they drew.
+  let(:use_frame) do
+    <<~RUBY
+      f.render_widget(Ratatui::Widgets::Paragraph.new("again"), f.area)
+      f.render_full("kept")
+      f.set_cell_style(0, 0, Ratatui::Style.new.fg(:red))
+      f.set_cursor_position(1, 1)
+      print f.area.width, "x", f.area.height, " ", f.cell(0, 0).symbol, f.cell(0, 0).style.fg
+    RUBY
+  end
+
+  it "keeps the frame usable after the enumerator that suspended it is dropped" do
+    output = run_child(<<~RUBY + use_frame)
+      def escaped(t) = Enumerator.new { |y| t.draw { |f| y << f } }.next
+      t = Ratatui::Terminal.test(20, 5)
+      f = escaped(t)
+      churn
+    RUBY
+    expect(output[/\d+x\d+ .*/]).to eq("20x5 kRed")
+  end
+
+  it "keeps the frame usable after the fiber that suspended it and the terminal are dropped" do
+    output = run_child(<<~RUBY + use_frame)
+      def escaped
+        frame = nil
+        t = Ratatui::Terminal.test(20, 5)
+        Fiber.new { t.draw { |f| frame = f; Fiber.yield } }.resume
+        frame
+      end
+      f = escaped
+      churn
+    RUBY
+    expect(output[/\d+x\d+ .*/]).to eq("20x5 kRed")
+  end
+
+  # The fiber is never resumed and its thread is gone, so the block never ends.
+  it "keeps the frame usable after the thread of its suspended fiber has ended" do
+    output = run_child(<<~RUBY + use_frame)
+      t = Ratatui::Terminal.test(20, 5)
+      f = Thread.new do
+        frame = nil
+        Fiber.new { t.draw { |drawn| frame = drawn; Fiber.yield } }.resume
+        frame
+      end.value
+      churn
+    RUBY
+    expect(output[/\d+x\d+ .*/]).to eq("20x5 kRed")
+  end
+
+  it "lets another fiber and thread use it, and refuses to close the terminal meanwhile" do
+    output = run_child(<<~RUBY)
+      t = Ratatui::Terminal.test(20, 5)
+      frame = nil
+      drawing = Fiber.new { t.draw { |f| frame = f; Fiber.yield }; "done" }
+      drawing.resume
+      print Fiber.new { frame.render_full("abc"); frame.cell(0, 0).symbol }.resume
+      print Thread.new { frame.cell(1, 0).symbol }.value
+      begin
+        t.close
+      rescue RuntimeError => e
+        print " ", e.message
+      end
+      churn
+      print " ", drawing.resume, " ", t.line(0).strip
+      begin
+        frame.cell(0, 0)
+      rescue RuntimeError => e
+        print " ", e.message
+      end
+    RUBY
+    expect(output).to eq("ab Terminal is busy inside a draw block done abc " \
+                         "Ratatui::Frame used outside of its draw block")
+  end
+
+  # Frames and their fibers refer to each other; nothing else may keep them.
+  it "frees abandoned frames and their fibers" do
+    output = run_child(<<~RUBY)
+      100.times { Enumerator.new { |y| Ratatui::Terminal.test(2, 1).draw { |f| y << f } }.next }
+      churn
+      print "frames=", ObjectSpace.each_object(Ratatui::Frame).count
+    RUBY
+    expect(Integer(output[/frames=(\d+)/, 1])).to be < 20
+  end
+
+  # to_str is the one place where rendering runs Ruby code, which can end the
+  # draw while the frame is about to be used.
+  %w[render_full render_widget].each do |method|
+    it "raises from #{method} when the widget's to_str ends the draw" do
+      output = run_child(<<~RUBY)
+        t = Ratatui::Terminal.test(20, 5)
+        frame = nil
+        drawing = Fiber.new { t.draw { |f| frame = f; Fiber.yield } }
+        drawing.resume
+        area = frame.area
+        late = Object.new
+        late.define_singleton_method(:to_str) { drawing.resume; "late" }
+        begin
+          #{method == "render_full" ? "frame.render_full(late)" : "frame.render_widget(late, area)"}
+          print "rendered"
+        rescue RuntimeError => e
+          print e.message
+        end
+      RUBY
+      expect(output).to eq("Ratatui::Frame used outside of its draw block")
+    end
   end
 end
