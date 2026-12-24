@@ -40,6 +40,26 @@ RSpec.describe "RBS runtime check", skip: (Gem.win_platform? && "needs a Unix PT
     RUBY
   end
 
+  it "accepts the paste event Events.read returns" do
+    checked = pty_eval(<<~RUBY, input: "\e[200~text\e[201~")
+      require "rbs"
+      require "rbs/test"
+      loader = RBS::EnvironmentLoader.new
+      loader.add(path: Pathname(#{File.expand_path("../sig", __dir__).inspect}))
+      env = RBS::Environment.from_loader(loader).resolve_type_names
+      RBS::Test::Tester.new(env: env).install!(Ratatui::Events, sample_size: 100, unchecked_classes: [])
+
+      terminal = Ratatui::Terminal.new
+      terminal.enable_bracketed_paste
+      $stdout.write(#{PtyHelpers::READY.inspect})
+      $stdout.flush
+      event = Ratatui::Events.read
+      terminal.close
+      { unhooked: Ratatui::Events.method(:read).source_location.nil?, event: event }
+    RUBY
+    expect(checked).to eq(unhooked: false, event: { type: :paste, text: "text" })
+  end
+
   [
     ["a supporting terminal", "Ratatui::Terminal.new", :supported, true],
     ["an unsupporting terminal", "Ratatui::Terminal.new", :unsupported, false],

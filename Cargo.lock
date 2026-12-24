@@ -214,6 +214,7 @@ dependencies = [
  "crossterm_winapi",
  "derive_more",
  "document-features",
+ "filedescriptor",
  "mio",
  "parking_lot",
  "rustix",
@@ -1184,6 +1185,7 @@ dependencies = [
 name = "ratatui_rb"
 version = "0.3.0"
 dependencies = [
+ "crossterm",
  "magnus",
  "palette",
  "ratatui",

@@ -16,6 +16,8 @@ module PtyHelpers
   # unsupporting one sends only the attributes, and a silent one sends nothing.
   KEYBOARD_ANSWERS = { supported: "\e[?0u\e[?62c", unsupported: "\e[?62c", silent: "" }.freeze
   READY = "PTY-READY"
+  # Seconds between the parts of an `input` given as an Array.
+  PAUSE = 1
 
   # Everything the script wrote to the terminal.
   def pty_run(script, keyboard: :supported, status: 0)
@@ -23,19 +25,22 @@ module PtyHelpers
   end
 
   # The value of the script's last expression.
-  def pty_eval(script, keyboard: :supported, input: nil)
+  def pty_eval(script, keyboard: :supported, input: nil, resize: nil)
     Tempfile.create("pty-result") do |file|
       wrapped = "File.binwrite(#{file.path.inspect}, Marshal.dump(begin\n#{script}\nend))"
-      pty_session(wrapped, keyboard: keyboard, input: input)
+      pty_session(wrapped, keyboard: keyboard, input: input, resize: resize)
       Marshal.load(File.binread(file.path))
     end
   end
 
   # The events Ratatui::Events.read returns after the terminal sends `input`.
-  def pty_events(input)
-    pty_eval(<<~RUBY, input: input)
+  # With `keyboard`, the script also asks a terminal that answers that way for the
+  # extended key protocol.
+  def pty_events(input, keyboard: nil)
+    pty_eval(<<~RUBY, keyboard: keyboard || :supported, input: input)
       terminal = Ratatui::Terminal.new
       terminal.enable_bracketed_paste
+      #{"terminal.enable_keyboard_enhancement" if keyboard}
       $stdout.write(#{READY.inspect})
       $stdout.flush
       events = []
@@ -47,11 +52,12 @@ module PtyHelpers
 
   private
 
-  # `input` is typed once the script has written READY.
-  def pty_session(script, keyboard:, input: nil, status: 0)
+  # Once the script has written READY, `input` is typed, an Array one part at a
+  # time, and the window takes the [rows, columns] of `resize`.
+  def pty_session(script, keyboard:, input: nil, resize: nil, status: 0)
     reader, writer, pid = PTY.spawn(RbConfig.ruby, "-I", LIB, "-r", "ratatui", "-e", script)
     reader.winsize = [24, 80]
-    output = pty_converse(reader, writer, KEYBOARD_ANSWERS.fetch(keyboard), input)
+    output = pty_converse(reader, writer, KEYBOARD_ANSWERS.fetch(keyboard), input, resize)
     _, result = Process.wait2(pid)
     pid = nil
     return output if result.exitstatus == status
@@ -66,17 +72,22 @@ module PtyHelpers
     writer&.close
   end
 
-  def pty_converse(reader, writer, answer, input)
+  def pty_converse(reader, writer, answer, input, resize)
     output = "".b
     pending = "".b
+    parts = Array(input).map(&:b)
+    part_due = 0
     answered = 0
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TIMEOUT
     loop do
-      if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-        raise "PTY child still running after #{TIMEOUT}s: #{output.inspect}"
-      end
+      now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      raise "PTY child still running after #{TIMEOUT}s: #{output.inspect}" if now > deadline
 
-      readable, writable = IO.select([reader], pending.empty? ? [] : [writer], [], 1)
+      if parts.any? && now >= part_due && output.include?(READY)
+        pending << parts.shift
+        part_due = now + PAUSE
+      end
+      readable, writable = IO.select([reader], pending.empty? ? [] : [writer], [], parts.empty? ? 1 : 0.05)
       pending = pty_write(writer, pending) if writable&.any?
       next unless readable&.any?
 
@@ -87,9 +98,9 @@ module PtyHelpers
       asked = output.scan(KEYBOARD_QUERY).size
       pending << answer * (asked - answered)
       answered = asked
-      if input && output.include?(READY)
-        pending << input.b
-        input = nil
+      if resize && output.include?(READY)
+        reader.winsize = resize
+        resize = nil
       end
     end
   end
