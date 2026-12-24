@@ -1042,7 +1042,11 @@ pub(crate) fn render_to_frame(
     still_drawing: impl FnOnce() -> Result<(), Error>,
 ) -> Result<(), Error> {
     if magnus::RString::from_value(value).is_some() {
-        frame.render_widget(Paragraph::new(String::try_convert(value)?), area);
+        let string = String::try_convert(value)?;
+        // A String in another encoding was converted, which can load a converter,
+        // and loading runs Ruby code, like the `to_str` below.
+        still_drawing()?;
+        frame.render_widget(Paragraph::new(string), area);
         return Ok(());
     }
     if let Some(widget) = crate::text::typed::<RBlock>(ruby, &value)? {

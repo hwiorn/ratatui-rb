@@ -147,13 +147,14 @@ With the protocol, keys also report `:repeat` and `:release`. The call waits up
 to 2 seconds for a terminal that never answers, with other threads running; an
 interrupt takes effect when the wait ends, and keys typed meanwhile arrive
 afterwards. Do not close the terminal during the call, or its answer goes to
-whatever reads next. Call it before other threads draw: if the answer arrives
-while a `draw` block is open, the call raises `RuntimeError` (the terminal is
-busy) without turning the mode on, and can be made again. A terminal that
-answers only half of the question hangs the call: no thread gets input after
-that and `SIGTERM` does not end the process. If the terminal then closes, the
-process uses a whole CPU until `SIGKILL` ends it. On Windows the call returns
-false.
+whatever reads next. Call it before other threads read events or draw: a `read`
+that starts just as the query does can block every Ruby thread until the query
+ends, and if the answer arrives while a `draw` block is open, the call raises
+`RuntimeError` (the terminal is busy) without turning the mode on, and can be
+made again. A terminal that answers only half of the question hangs the call: no
+thread gets input after that and `SIGTERM` does not end the process. If the
+terminal then closes, the process uses a whole CPU until `SIGKILL` ends it. On
+Windows the call returns false.
 
 ### Mouse events
 

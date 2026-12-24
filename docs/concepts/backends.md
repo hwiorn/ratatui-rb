@@ -75,6 +75,10 @@ screen). `Terminal.test` simply resets its buffer.
 turned them on. `disable_bracketed_paste` and `disable_keyboard_enhancement` do
 so earlier. See [event handling](event-handling.md) for what the modes do.
 
+A `draw` block suspended in a fiber that is never resumed, for example inside an
+abandoned `Enumerator`, leaves the terminal busy: `close` raises and the screen
+is not restored at exit.
+
 Check if a terminal is closed:
 
 ```ruby
