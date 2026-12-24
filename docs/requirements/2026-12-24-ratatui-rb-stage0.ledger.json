@@ -622,12 +622,12 @@
             "kind": "test",
             "ref": "spec/image_data_spec.rb",
             "cases": [
-              "2000x2000 이하 PNG",
-              "4000x1000 JPEG",
-              "1x1 이미지",
-              "투명한 PNG",
-              "BMP",
-              "회전 정보가 든 JPEG"
+              "2000x2000 이하 PNG -> returns the original bytes of a PNG within 2000x2000",
+              "4000x1000 JPEG -> shrinks a 4000x1000 JPEG to 2000x500",
+              "1x1 이미지 -> keeps a 1x1 image",
+              "투명한 PNG -> keeps the transparency of a PNG it shrinks",
+              "BMP -> keeps a BMP within the limits and converts one it has to shrink",
+              "회전 정보가 든 JPEG -> turns a JPEG the way its EXIF orientation says"
             ]
           }
         },
@@ -651,9 +651,9 @@
             "kind": "test",
             "ref": "spec/image_data_spec.rb",
             "cases": [
-              "이미지가 아닌 바이트",
-              "중간에 잘린 PNG",
-              "크기를 100000x100000으로 속인 PNG"
+              "이미지가 아닌 바이트 -> rejects bytes that are not an image",
+              "중간에 잘린 PNG -> rejects a PNG cut off in the middle",
+              "크기를 100000x100000으로 속인 PNG -> refuses a PNG claiming 100000x100000 before using the memory"
             ]
           }
         },
@@ -724,6 +724,12 @@
       "approval": "SPECCHG-20261224-TEST-NAMES",
       "ids": [
         "REQ-RTUI-6"
+      ]
+    },
+    {
+      "approval": "SPECCHG-20261224-TEST-NAMES",
+      "ids": [
+        "REQ-RTUI-9"
       ]
     }
   ]
