@@ -1,0 +1,540 @@
+{
+  "schema_version": 2,
+  "topic": "ratatui-rb 입력과 화면 기능",
+  "source": "docs/interviews/2026-12-24-tlruby-design.md",
+  "requirements": [
+    {
+      "id": "REQ-RTUI-1",
+      "title": "붙여넣기를 하나의 이벤트로 받는다",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/interviews/2026-12-24-tlruby-design.md#붙여넣기",
+      "observation": {
+        "given": "bracketed paste를 켠 터미널이 있다",
+        "when": "사용자가 여러 줄 글을 붙여넣는다",
+        "then": "Events.read가 type이 paste이고 text에 전체 글이 든 해시 하나를 돌려준다"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "cases": [
+              "빈 붙여넣기",
+              "한글과 이모지가 섞인 글",
+              "줄바꿈이 든 글",
+              "1MB 글"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "cases": [
+              "붙여넣기 바로 뒤에 키를 누름"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "외부 서비스나 네트워크를 쓰지 않는 단말 기능이다"
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "cases": [
+              "붙여넣은 글 안에 ESC 문자가 들어 있음"
+            ]
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "cases": [
+              "1MB 붙여넣기가 1초 안에 도착"
+            ]
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "이벤트 해시 자체가 관찰 결과라 따로 남길 기록이 없다"
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "depth": "e2e",
+            "environment": "실제 확장 라이브러리를 PTY에서 실행"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-RTUI-2",
+      "title": "붙여넣기와 키보드 확장 모드를 켜고 끈다",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/interviews/2026-12-24-tlruby-design.md#Q14",
+      "observation": {
+        "given": "Terminal이 열려 있다",
+        "when": "enable_bracketed_paste 또는 enable_keyboard_enhancement를 부르고 나중에 닫는다",
+        "then": "모드가 켜지고, 닫을 때 켠 모드만 원래대로 돌아간다"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "인자가 없는 메서드라 입력 종류가 없다"
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_modes_spec.rb",
+            "cases": [
+              "두 번 연속으로 켬",
+              "켠 채로 close를 부름",
+              "블록에서 예외가 나서 끝남",
+              "close를 두 번 부름"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_modes_spec.rb",
+            "cases": [
+              "키보드 확장을 지원하지 않는 터미널"
+            ]
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "자기 터미널에서만 값을 받고 권한 경계가 없다"
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "모드 전환은 짧은 제어 문자 한 번이라 비용이 없다"
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_modes_spec.rb",
+            "cases": [
+              "지원 여부를 참과 거짓으로 돌려줌"
+            ]
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_modes_spec.rb",
+            "depth": "e2e",
+            "environment": "실제 확장 라이브러리를 PTY에서 실행"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-RTUI-3",
+      "title": "Shift+Enter와 Enter를 구분한다",
+      "level": "L1",
+      "origin": "user_confirmed",
+      "source_ref": "docs/interviews/2026-12-24-tlruby-design.md#보류한 관찰",
+      "observation": {
+        "given": "키보드 확장 모드가 켜져 있다",
+        "when": "터미널이 Shift+Enter를 확장 형식으로 보낸다",
+        "then": "key가 enter이고 modifiers에 shift가 든 이벤트가 오며, 떼는 동작은 kind가 release로 구분된다"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "cases": [
+              "Enter",
+              "Shift+Enter",
+              "Ctrl+Enter",
+              "Esc 단독 입력"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "키 하나마다 독립된 이벤트라 순서 상태가 없다"
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "cases": [
+              "확장 형식을 보내지 않는 터미널에서는 Enter로 도착"
+            ]
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "자기 터미널에서만 값을 받고 권한 경계가 없다"
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "기존 이벤트 변환 경로를 그대로 쓴다"
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "이벤트 해시 자체가 관찰 결과라 따로 남길 기록이 없다"
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "depth": "e2e",
+            "environment": "실제 확장 라이브러리를 PTY에서 실행"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-RTUI-4",
+      "title": "입력을 기다리는 동안 다른 스레드가 실행된다",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/interviews/2026-12-24-tlruby-design.md#Q14",
+      "observation": {
+        "given": "Ruby 스레드 두 개가 있다",
+        "when": "한 스레드가 Events.poll(200)으로 기다린다",
+        "then": "다른 스레드가 그동안 멈추지 않고 계속 실행된다"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "cases": [
+              "대기 시간 0",
+              "대기 시간 200"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "cases": [
+              "대기 중에 Thread#raise로 중단",
+              "대기 중에 이벤트가 도착"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "외부 서비스나 네트워크를 쓰지 않는 단말 기능이다"
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "자기 터미널에서만 값을 받고 권한 경계가 없다"
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "cases": [
+              "200ms 대기 중 10ms 주기 스레드가 15회 이상 실행"
+            ]
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "대기 결과를 참과 거짓으로 이미 돌려준다"
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "depth": "e2e",
+            "environment": "실제 확장 라이브러리를 PTY에서 실행"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-RTUI-5",
+      "title": "한 프레임을 동기화 출력으로 묶는다",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/interviews/2026-12-24-tlruby-design.md#A5",
+      "observation": {
+        "given": "실제 터미널에 연결된 Terminal이 있다",
+        "when": "draw를 synchronized 옵션으로 부른다",
+        "then": "출력이 동기화 시작과 끝 제어 문자로 정확히 한 번 감싸진다"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_modes_spec.rb",
+            "cases": [
+              "옵션을 주지 않으면 기존과 같은 출력"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_modes_spec.rb",
+            "cases": [
+              "블록에서 예외가 나도 끝 문자를 보냄",
+              "연속 두 프레임"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_modes_spec.rb",
+            "cases": [
+              "동기화 출력을 모르는 터미널은 제어 문자를 무시"
+            ]
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "자기 터미널에서만 값을 받고 권한 경계가 없다"
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_modes_spec.rb",
+            "cases": [
+              "프레임당 추가 출력이 16바이트 이하"
+            ]
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "PTY로 나간 바이트가 그대로 관찰 결과다"
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_modes_spec.rb",
+            "depth": "e2e",
+            "environment": "실제 확장 라이브러리를 PTY에서 실행"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-RTUI-6",
+      "title": "그리는 중인 화면의 셀을 읽고 바꾼다",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/interviews/2026-12-24-tlruby-design.md#애니메이션",
+      "observation": {
+        "given": "draw 블록 안에서 위젯을 이미 그렸다",
+        "when": "frame.cell(x, y)로 읽고 frame.set_cell_style(x, y, style)로 바꾼다",
+        "then": "읽은 글자가 방금 그린 글자와 같고, 바꾼 색이 최종 화면에 나온다"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "cases": [
+              "영역 밖 좌표",
+              "폭이 두 칸인 한글의 뒤 칸",
+              "0,0 좌표"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "cases": [
+              "draw 블록이 끝난 뒤 frame을 사용하면 RuntimeError"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "외부 서비스나 네트워크를 쓰지 않는 단말 기능이다"
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "자기 터미널에서만 값을 받고 권한 경계가 없다"
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "cases": [
+              "120x40 화면에서 셀 80개 변경이 1ms 이하"
+            ]
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "영역 밖 읽기는 nil, 쓰기는 ArgumentError로 드러난다"
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "depth": "entrypoint"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-RTUI-7",
+      "title": "기존 사용자의 코드와 출력이 그대로 유지된다",
+      "level": "L1",
+      "origin": "user_confirmed",
+      "source_ref": "docs/interviews/2026-12-24-tlruby-design.md#Q14",
+      "observation": {
+        "given": "0.3.0을 쓰던 프로그램이 있다",
+        "when": "새 기능을 쓰지 않고 새 버전으로 올린다",
+        "then": "기존 spec이 모두 통과하고 타입 서명과 새 메서드 문서가 함께 제공된다"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "새로 받는 입력이 없는 호환성 조건이다"
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "새 상태를 만들지 않는 호환성 조건이다"
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "외부 서비스나 네트워크를 쓰지 않는 단말 기능이다"
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "자기 터미널에서만 값을 받고 권한 경계가 없다"
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/release_spec.rb",
+            "cases": [
+              "기존 performance_spec의 기준 통과"
+            ]
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/release_spec.rb",
+            "cases": [
+              "CHANGELOG 또는 README에 새 기능 설명"
+            ]
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/interactive_spec.rb",
+            "depth": "entrypoint"
+          }
+        }
+      ]
+    }
+  ],
+  "contracts": [
+    "docs/requirements/2026-12-24-ratatui-rb-stage0.allium"
+  ]
+}
