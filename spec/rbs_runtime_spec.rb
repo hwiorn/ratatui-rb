@@ -64,6 +64,36 @@ RSpec.describe "RBS runtime check", skip: (Gem.win_platform? && "needs a Unix PT
     expect(checked).to eq(unhooked: false, event: { type: :paste, text: "text" })
   end
 
+  it "accepts the frame cell methods and rejects a style that is not one" do
+    checked = pty_eval(<<~RUBY)
+      require "rbs"
+      require "rbs/test"
+      loader = RBS::EnvironmentLoader.new
+      loader.add(path: Pathname(#{File.expand_path("../sig", __dir__).inspect}))
+      env = RBS::Environment.from_loader(loader).resolve_type_names
+      RBS::Test::Tester.new(env: env).install!(Ratatui::Frame, sample_size: 100, unchecked_classes: [])
+
+      found = {}
+      Ratatui::Terminal.test(2, 1).draw do |frame|
+        found[:inside] = frame.cell(0, 0).class.name
+        found[:outside] = frame.cell(2, 0)
+        frame.set_cell_style(0, 0, Ratatui::Style.new)
+        found[:violation] = begin
+          frame.set_cell_style(0, 0, "red")
+          nil
+        rescue RBS::Test::Tester::TypeError => e
+          e.class.name
+        end
+      end
+      found[:unhooked] = %i[cell set_cell_style].select do |name|
+        Ratatui::Frame.instance_method(name).source_location.nil?
+      end
+      found
+    RUBY
+    expect(checked).to eq(inside: "Ratatui::Cell", outside: nil,
+                          violation: "RBS::Test::Tester::TypeError", unhooked: [])
+  end
+
   [
     ["a supporting terminal", "Ratatui::Terminal.new", :supported, true],
     ["an unsupporting terminal", "Ratatui::Terminal.new", :unsupported, false],
