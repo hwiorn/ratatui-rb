@@ -13,6 +13,7 @@ mod chart;
 mod charts;
 mod events;
 mod geometry;
+mod image_data;
 mod input_reader;
 mod layout;
 mod style;
@@ -42,5 +43,6 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     calendar::init(ruby, &module)?;
     terminal::init(ruby, &module)?;
     events::init(ruby, &module)?;
+    image_data::init(ruby, &module)?;
     Ok(())
 }
