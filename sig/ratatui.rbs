@@ -262,6 +262,15 @@ module Ratatui
                               | (Widgets::Table widget, Rect area, Widgets::TableState state) -> void
                               | (Widgets::Scrollbar widget, Rect area, Widgets::ScrollbarState state) -> void
     def set_cursor_position: (Integer x, Integer y) -> void
+    # A copy of the cell drawn at (x, y) so far, or nil outside the area. The
+    # second half of a two column character reads as a blank cell with the symbol
+    # " ": the character is in the first half.
+    def cell: (Integer x, Integer y) -> Cell?
+    # Patches the style of the cell at (x, y) and keeps its character. Given the
+    # second half of a two column character, it patches the first half too, since a
+    # terminal takes the character's colour from there. Raises ArgumentError
+    # outside the area.
+    def set_cell_style: (Integer x, Integer y, Style style) -> void
   end
 
   # Owns the backend and drives rendering. `Terminal.new` uses the real

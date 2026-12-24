@@ -25,11 +25,13 @@ use ratatui::crossterm::terminal::{
     supports_keyboard_enhancement, BeginSynchronizedUpdate, EndSynchronizedUpdate,
 };
 use ratatui::crossterm::{execute, Command};
+use ratatui::text::Span;
 use ratatui::{Frame, Terminal};
 
 use crate::buffer::{RBuffer, RCell};
 use crate::events::without_gvl;
 use crate::geometry::{RRect, RSize};
+use crate::style::style_from_value;
 use crate::widgets;
 
 #[magnus::wrap(class = "Ratatui::Frame", free_immediately, size)]
@@ -102,6 +104,46 @@ impl RFrame {
         frame.set_cursor_position((x, y));
         Ok(())
     }
+
+    fn cell(ruby: &Ruby, rb_self: &Self, x: i64, y: i64) -> Result<Option<RCell>, Error> {
+        let ptr = rb_self.frame_ptr(ruby)?;
+        // SAFETY: see `area`.
+        let frame = unsafe { &mut *ptr };
+        let cell = position(x, y).and_then(|at| frame.buffer_mut().cell(at).cloned());
+        Ok(cell.map(RCell))
+    }
+
+    fn set_cell_style(
+        ruby: &Ruby,
+        rb_self: &Self,
+        x: i64,
+        y: i64,
+        style: Value,
+    ) -> Result<(), Error> {
+        let ptr = rb_self.frame_ptr(ruby)?;
+        let style = style_from_value(ruby, style)?;
+        // SAFETY: see `area`.
+        let frame = unsafe { &mut *ptr };
+        let buffer = frame.buffer_mut();
+        let Some((column, row)) = position(x, y).filter(|&at| buffer.cell(at).is_some()) else {
+            return Err(Error::new(
+                ruby.exception_arg_error(),
+                format!("position ({x}, {y}) is outside the buffer area"),
+            ));
+        };
+        // A two column character leaves a blank cell after it, which a terminal
+        // never draws: the character takes its style from its first cell.
+        if column > buffer.area.x && Span::raw(buffer[(column - 1, row)].symbol()).width() > 1 {
+            buffer[(column - 1, row)].set_style(style);
+        }
+        buffer[(column, row)].set_style(style);
+        Ok(())
+    }
+}
+
+/// (x, y) as a buffer position, or None for coordinates no buffer can have.
+fn position(x: i64, y: i64) -> Option<(u16, u16)> {
+    Some((u16::try_from(x).ok()?, u16::try_from(y).ok()?))
 }
 
 enum TerminalKind {
@@ -424,6 +466,8 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     frame.define_method("render_widget", method!(RFrame::render_widget, 2))?;
     frame.define_method("render_stateful_widget", method!(RFrame::render_stateful_widget, 3))?;
     frame.define_method("set_cursor_position", method!(RFrame::set_cursor_position, 2))?;
+    frame.define_method("cell", method!(RFrame::cell, 2))?;
+    frame.define_method("set_cell_style", method!(RFrame::set_cell_style, 3))?;
 
     let terminal = module.define_class("Terminal", object)?;
     terminal.define_singleton_method("new", function!(RTerminal::new, 0))?;
