@@ -21,10 +21,10 @@
             "kind": "test",
             "ref": "spec/terminal_input_spec.rb",
             "cases": [
-              "빈 붙여넣기",
-              "한글과 이모지가 섞인 글",
-              "줄바꿈이 든 글",
-              "1MB 글"
+              "빈 붙여넣기 -> delivers an empty paste as one event with empty text",
+              "한글과 이모지가 섞인 글 -> delivers Korean text and emoji unchanged",
+              "줄바꿈이 든 글 -> delivers multi-line text as one event with its line breaks",
+              "1MB 글 -> delivers 1 MB of text whole in one event"
             ]
           }
         },
@@ -34,7 +34,7 @@
             "kind": "test",
             "ref": "spec/terminal_input_spec.rb",
             "cases": [
-              "붙여넣기 바로 뒤에 키를 누름"
+              "붙여넣기 바로 뒤에 키를 누름 -> delivers that key when the paste ends exactly on a read boundary"
             ]
           }
         },
@@ -51,7 +51,7 @@
             "kind": "test",
             "ref": "spec/terminal_input_spec.rb",
             "cases": [
-              "붙여넣은 글 안에 ESC 문자가 들어 있음"
+              "붙여넣은 글 안에 ESC 문자가 들어 있음 -> keeps escape sequences inside a paste as text, never as key events"
             ]
           }
         },
@@ -178,10 +178,10 @@
             "kind": "test",
             "ref": "spec/terminal_input_spec.rb",
             "cases": [
-              "Enter",
-              "Shift+Enter",
-              "Ctrl+Enter",
-              "Esc 단독 입력"
+              "Enter -> reports Enter without modifiers",
+              "Shift+Enter -> reports Shift+Enter with the shift modifier",
+              "Ctrl+Enter -> reports Ctrl+Enter with the ctrl modifier",
+              "Esc 단독 입력 -> reports a lone Esc as one Esc key, in plain and extended form"
             ]
           }
         },
@@ -614,6 +614,13 @@
       "approval": "SPECCHG-20261224-TEST-NAMES",
       "ids": [
         "REQ-RTUI-2"
+      ]
+    },
+    {
+      "approval": "SPECCHG-20261224-TEST-NAMES",
+      "ids": [
+        "REQ-RTUI-1",
+        "REQ-RTUI-3"
       ]
     }
   ]
