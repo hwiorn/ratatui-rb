@@ -11,13 +11,19 @@ use std::io::{self, stdout, ErrorKind, Stdout, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use magnus::{function, method, prelude::*, Error, RModule, Ruby, Value};
+use magnus::{
+    function, method, prelude::*,
+    scan_args::{get_kwargs, scan_args},
+    Error, RHash, RModule, Ruby, Value,
+};
 use ratatui::backend::{Backend, CrosstermBackend, TestBackend};
 use ratatui::crossterm::event::{
     DisableBracketedPaste, EnableBracketedPaste, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
     PushKeyboardEnhancementFlags,
 };
-use ratatui::crossterm::terminal::supports_keyboard_enhancement;
+use ratatui::crossterm::terminal::{
+    supports_keyboard_enhancement, BeginSynchronizedUpdate, EndSynchronizedUpdate,
+};
 use ratatui::crossterm::{execute, Command};
 use ratatui::{Frame, Terminal};
 
@@ -122,6 +128,17 @@ fn switch_mode(mode: &Cell<bool>, on: bool, command: impl Command) -> io::Result
     Ok(())
 }
 
+/// Reads `draw`'s only argument, the keyword `synchronized:`. A call without
+/// arguments returns early, so it allocates no keyword Hash.
+fn synchronized_option(args: &[Value]) -> Result<bool, Error> {
+    if args.is_empty() {
+        return Ok(false);
+    }
+    let keywords = scan_args::<(), (), (), (), RHash, ()>(args)?.keywords;
+    let options = get_kwargs::<_, (), (Option<bool>,), ()>(keywords, &[], &["synchronized"])?;
+    Ok(options.optional.0.unwrap_or(false))
+}
+
 fn run_draw<B>(
     terminal: &mut Terminal<B>,
     ruby: &Ruby,
@@ -187,7 +204,8 @@ impl RTerminal {
 
     const BUSY: &'static str = "Terminal is busy inside a draw block";
 
-    fn draw(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
+    fn draw(ruby: &Ruby, rb_self: &Self, args: &[Value]) -> Result<(), Error> {
+        let synchronized = synchronized_option(args)?;
         if !ruby.block_given() {
             return Err(Error::new(ruby.exception_arg_error(), "tried to create Proc object without a block"));
         }
@@ -196,10 +214,24 @@ impl RTerminal {
             return Err(Error::new(ruby.exception_runtime_error(), "frame generation exhausted"));
         }
         let mut block_result: Result<(), Error> = Ok(());
+        let mut end_mark: io::Result<()> = Ok(());
 
         let outcome = {
             let mut inner = rb_self.access(ruby)?;
             match &mut *inner {
+                // A test terminal has no screen to hold back, so only this one
+                // is marked.
+                TerminalKind::Crossterm(terminal) if synchronized => {
+                    let drawn = execute!(stdout(), BeginSynchronizedUpdate)
+                        .map_err(|error| format!("{error:?}"))
+                        .and_then(|()| {
+                            run_draw(terminal, ruby, &rb_self.generation, &mut block_result)
+                        });
+                    // Sent whatever failed before it: a terminal left inside an
+                    // update keeps showing the old screen.
+                    end_mark = execute!(stdout(), EndSynchronizedUpdate);
+                    drawn
+                }
                 TerminalKind::Crossterm(terminal) => {
                     run_draw(terminal, ruby, &rb_self.generation, &mut block_result)
                 }
@@ -210,7 +242,10 @@ impl RTerminal {
         };
 
         outcome.map_err(|message| Error::new(ruby.exception_runtime_error(), message))?;
-        block_result
+        // A failed end mark is reported last, so it never replaces what the
+        // drawing or the block raised.
+        block_result?;
+        end_mark.map_err(|error| Error::new(ruby.exception_runtime_error(), format!("{error:?}")))
     }
 
     fn size(ruby: &Ruby, rb_self: &Self) -> Result<RSize, Error> {
@@ -393,7 +428,7 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     let terminal = module.define_class("Terminal", object)?;
     terminal.define_singleton_method("new", function!(RTerminal::new, 0))?;
     terminal.define_singleton_method("test", function!(RTerminal::test, 2))?;
-    terminal.define_method("draw", method!(RTerminal::draw, 0))?;
+    terminal.define_method("draw", method!(RTerminal::draw, -1))?;
     terminal.define_method("size", method!(RTerminal::size, 0))?;
     terminal.define_method("clear", method!(RTerminal::clear, 0))?;
     terminal.define_method("hide_cursor", method!(RTerminal::hide_cursor, 0))?;

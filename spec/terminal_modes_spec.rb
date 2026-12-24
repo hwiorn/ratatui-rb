@@ -177,3 +177,153 @@ RSpec.describe "Ratatui::Terminal input modes", skip: (Gem.win_platform? && "nee
     end
   end
 end
+
+# REQ-RTUI-5: draw(synchronized: true) wraps exactly one frame in the synchronized
+# output marks, and a draw without it writes what it wrote before.
+RSpec.describe "Ratatui::Terminal synchronized draw", skip: (Gem.win_platform? && "needs a Unix PTY") do
+  let(:sync_begin) { "\e[?2026h" }
+  let(:sync_end) { "\e[?2026l" }
+  let(:marks) { /\e\[\?2026[hl]/ }
+
+  def drawing(*texts, options: "")
+    draws = texts.map do |text|
+      "t.draw#{options} { |f| f.render_widget(Ratatui::Widgets::Paragraph.new(#{text.inspect}), f.area) }"
+    end
+    "t = Ratatui::Terminal.new; #{draws.join('; ')}; t.close"
+  end
+
+  def synchronized(*texts)
+    drawing(*texts, options: "(synchronized: true)")
+  end
+
+  it "writes the same bytes without the synchronized option as with it off" do
+    plain = pty_run(drawing("hello"))
+    expect(plain).to include("hello")
+    expect(plain).not_to match(marks)
+    expect(pty_run(drawing("hello", options: "(synchronized: false)"))).to eq(plain)
+  end
+
+  it "wraps a synchronized frame in one begin mark and one end mark" do
+    out = pty_run(synchronized("hello"))
+    expect(out.scan(/#{marks}|hello/)).to eq([sync_begin, "hello", sync_end])
+  end
+
+  it "wraps two synchronized frames in a pair of marks each" do
+    out = pty_run(synchronized("first", "second"))
+    expect(out.scan(/#{marks}|first|second/)).to eq(
+      [sync_begin, "first", sync_end, sync_begin, "second", sync_end]
+    )
+  end
+
+  it "sends the end mark when the synchronized draw block raises" do
+    out = pty_run(%(t = Ratatui::Terminal.new; t.draw(synchronized: true) { raise "boom" }), status: 1)
+    expect(out.scan(/#{marks}|\e\[\?1049l/)).to eq([sync_begin, sync_end, "\e[?1049l"])
+    expect(out).to include("boom")
+  end
+
+  # A terminal that does not know the mode ignores the two marks, so what is left
+  # has to be an ordinary frame, sent without waiting for any answer.
+  it "sends an ordinary frame between the synchronized marks to a terminal that never answers" do
+    out = pty_run(synchronized("hello"), keyboard: :silent)
+    expect(out.scan(marks)).to eq([sync_begin, sync_end])
+    expect(out.gsub(marks, "")).to eq(pty_run(drawing("hello")))
+  end
+
+  it "adds no more than 16 bytes to a synchronized frame" do
+    added = pty_run(synchronized("hello")).bytesize - pty_run(drawing("hello")).bytesize
+    expect(added).to be_between(1, 16)
+  end
+
+  it "writes nothing for a synchronized draw on a test terminal" do
+    out = pty_run("t = Ratatui::Terminal.test(8, 2); t.draw(synchronized: true) { |f| f.area }; t.close")
+    expect(out).to eq("")
+  end
+
+  it "keeps everything the frame writes, cursor changes included, between the marks" do
+    out = pty_run(<<~RUBY)
+      t = Ratatui::Terminal.new
+      t.draw(synchronized: true) do |f|
+        f.render_widget(Ratatui::Widgets::Paragraph.new("hello"), f.area)
+        f.set_cursor_position(3, 1)
+      end
+      $stdout.write("|drawn|")
+      $stdout.flush
+      t.close
+    RUBY
+    frame = out[/\A\e\[\?1049h#{Regexp.escape(sync_begin)}(.*)#{Regexp.escape(sync_end)}\|drawn\|/m, 1]
+    expect(frame).to include("hello", "\e[?25h", "\e[2;4H")
+  end
+
+  it "rejects arguments it does not know without drawing" do
+    terminal = Ratatui::Terminal.test(8, 2)
+    drawn = false
+    expect { terminal.draw(synchronised: true) { drawn = true } }
+      .to raise_error(ArgumentError, "unknown keyword: :synchronised")
+    expect { terminal.draw(true) { drawn = true } }
+      .to raise_error(ArgumentError, "wrong number of arguments (given 1, expected 0)")
+    expect(drawn).to be(false)
+  end
+
+  # Points the child's stdout at a file that cannot grow past `limit` bytes, so the
+  # write that would pass it fails, and back at the terminal before closing.
+  # Returns what reached the terminal, which includes what the draw raised.
+  def draw_into_file(path, limit: nil, body: "")
+    pty_run(<<~RUBY)
+      trap("XFSZ", "IGNORE")
+      t = Ratatui::Terminal.new
+      terminal = $stdout.dup
+      $stdout.reopen(File.open(#{path.inspect}, "w"))
+      unlimited, hard = Process.getrlimit(:FSIZE)
+      Process.setrlimit(:FSIZE, #{limit.inspect} || unlimited, hard)
+      raised = begin
+        t.draw(synchronized: true) do |f|
+          f.render_widget(Ratatui::Widgets::Paragraph.new("hello"), f.area)
+          #{body}
+        end
+        nil
+      rescue RuntimeError => e
+        e.message
+      end
+      Process.setrlimit(:FSIZE, unlimited, hard)
+      $stdout.reopen(terminal)
+      print "raised=\#{raised.inspect};"
+      $stdout.flush
+      t.close
+    RUBY
+  end
+
+  # A file size limit that lets the whole frame through and stops the end mark.
+  def limit_before_end_mark(path)
+    draw_into_file(path)
+    written = File.binread(path)
+    expect(written).to start_with(sync_begin).and end_with(sync_end)
+    written.bytesize - sync_end.bytesize
+  end
+
+  it "raises when the end mark cannot be sent" do
+    Tempfile.create("sync-frame") do |file|
+      out = draw_into_file(file.path, limit: limit_before_end_mark(file.path))
+      expect(File.binread(file.path)).to include("hello").and satisfy { |bytes| !bytes.include?(sync_end) }
+      expect(out).to match(/raised=".*File too large/)
+    end
+  end
+
+  it "keeps the block's exception when the end mark cannot be sent either" do
+    Tempfile.create("sync-frame") do |file|
+      out = draw_into_file(file.path, limit: limit_before_end_mark(file.path), body: 'raise "boom"')
+      expect(File.binread(file.path)).to include("hello").and satisfy { |bytes| !bytes.include?(sync_end) }
+      expect(out).to include('raised="boom";')
+    end
+  end
+
+  # The end mark stays queued behind the output that failed, so it reaches the
+  # terminal once stdout works again.
+  it "sends the end mark when the drawing itself fails" do
+    Tempfile.create("sync-frame") do |file|
+      out = draw_into_file(file.path, limit: sync_begin.bytesize)
+      expect(File.binread(file.path)).to eq(sync_begin)
+      expect(out).to match(/raised=".*File too large/)
+      expect(out.scan(/#{marks}|\e\[\?1049l/)).to eq([sync_end, "\e[?1049l"])
+    end
+  end
+end

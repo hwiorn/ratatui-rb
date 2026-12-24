@@ -269,7 +269,7 @@ module Ratatui
   class Terminal
     def self.new: () -> Terminal
     def self.test: (Integer width, Integer height) -> Terminal
-    def draw: () { (Frame frame) -> void } -> void
+    def draw: (?synchronized: bool) { (Frame frame) -> void } -> void
     def size: () -> Size
     def clear: () -> void
     def hide_cursor: () -> void

@@ -12,8 +12,9 @@ RSpec.describe "RBS runtime check", skip: (Gem.win_platform? && "needs a Unix PT
        enable_keyboard_enhancement disable_keyboard_enhancement]
   end
 
-  # Calls each mode method on a checked terminal; a return value that does not
-  # match its signature ends the child and fails the example.
+  # Calls draw, with and without its keyword, and each mode method on a checked
+  # terminal; a call that does not match its signature ends the child and fails the
+  # example.
   def checked_calls(terminal, keyboard:)
     pty_eval(<<~RUBY, keyboard: keyboard)
       require "rbs"
@@ -24,19 +25,22 @@ RSpec.describe "RBS runtime check", skip: (Gem.win_platform? && "needs a Unix PT
       RBS::Test::Tester.new(env: env).install!(Ratatui::Terminal, sample_size: 100, unchecked_classes: [])
 
       terminal = #{terminal}
+      terminal.draw { |frame| frame.area }
+      terminal.draw(synchronized: true) { |frame| frame.area }
       methods = #{mode_methods.inspect}
       results = methods.to_h { |name| [name, terminal.public_send(name)] }
       # A method of the C extension has no source location until a hook wraps it.
-      unhooked = methods.select { |name| Ratatui::Terminal.instance_method(name).source_location.nil? }
+      unhooked = [:draw, *methods].select { |name| Ratatui::Terminal.instance_method(name).source_location.nil? }
       # A wrong argument on purpose: the check must be the one to reject it.
-      violation = begin
-        Ratatui::Terminal.test(2, 1).line(0.0)
+      wrong = Ratatui::Terminal.test(2, 1)
+      violations = [-> { wrong.line(0.0) }, -> { wrong.draw(synchronized: 1) { |frame| frame.area } }].map do |call|
+        call.call
         nil
       rescue RBS::Test::Tester::TypeError => e
         e.class.name
       end
       terminal.close
-      { unhooked: unhooked, supported: results[:enable_keyboard_enhancement], violation: violation }
+      { unhooked: unhooked, supported: results[:enable_keyboard_enhancement], violations: violations }
     RUBY
   end
 
@@ -65,9 +69,9 @@ RSpec.describe "RBS runtime check", skip: (Gem.win_platform? && "needs a Unix PT
     ["an unsupporting terminal", "Ratatui::Terminal.new", :unsupported, false],
     ["a test terminal", "Ratatui::Terminal.test(8, 2)", :supported, false]
   ].each do |name, terminal, keyboard, supported|
-    it "accepts what the mode methods return on #{name}" do
+    it "accepts draw and what the mode methods return on #{name}" do
       checked = checked_calls(terminal, keyboard: keyboard)
-      expect(checked).to eq(unhooked: [], supported: supported, violation: "RBS::Test::Tester::TypeError")
+      expect(checked).to eq(unhooked: [], supported: supported, violations: ["RBS::Test::Tester::TypeError"] * 2)
     end
   end
 end
