@@ -328,7 +328,7 @@
             "kind": "test",
             "ref": "spec/terminal_modes_spec.rb",
             "cases": [
-              "옵션을 주지 않으면 기존과 같은 출력"
+              "옵션을 주지 않으면 기존과 같은 출력 -> writes the same bytes without the synchronized option as with it off"
             ]
           }
         },
@@ -338,8 +338,8 @@
             "kind": "test",
             "ref": "spec/terminal_modes_spec.rb",
             "cases": [
-              "블록에서 예외가 나도 끝 문자를 보냄",
-              "연속 두 프레임"
+              "블록에서 예외가 나도 끝 문자를 보냄 -> sends the end mark when the synchronized draw block raises",
+              "연속 두 프레임 -> wraps two synchronized frames in a pair of marks each"
             ]
           }
         },
@@ -712,6 +712,12 @@
       "approval": "SPECCHG-20261224-TEST-NAMES",
       "ids": [
         "REQ-RTUI-4"
+      ]
+    },
+    {
+      "approval": "SPECCHG-20261224-TEST-NAMES",
+      "ids": [
+        "REQ-RTUI-5"
       ]
     }
   ]
