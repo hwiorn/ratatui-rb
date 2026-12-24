@@ -108,10 +108,10 @@
             "kind": "test",
             "ref": "spec/terminal_modes_spec.rb",
             "cases": [
-              "두 번 연속으로 켬",
-              "켠 채로 close를 부름",
-              "블록에서 예외가 나서 끝남",
-              "close를 두 번 부름"
+              "두 번 연속으로 켬 -> turns each mode on once when enabled twice",
+              "켠 채로 close를 부름 -> turns bracketed paste off on close and changes nothing else",
+              "블록에서 예외가 나서 끝남 -> reverts both modes once when an exception in a draw block ends the program",
+              "close를 두 번 부름 -> reverts both modes once when close is called twice"
             ]
           }
         },
@@ -608,5 +608,13 @@
   "contracts": [
     "docs/requirements/2026-12-24-ratatui-rb-stage0.allium",
     "docs/requirements/2026-12-24-ratatui-rb-stage0-types.allium"
+  ],
+  "approvals": [
+    {
+      "approval": "SPECCHG-20261224-TEST-NAMES",
+      "ids": [
+        "REQ-RTUI-2"
+      ]
+    }
   ]
 }
