@@ -2,10 +2,10 @@
   "schema_version": 1,
   "entries": {
     "docs/requirements/2026-12-24-ratatui-rb-stage0.ledger.json": {
-      "bytes": 16308,
+      "bytes": 18499,
       "kind": "ledger",
-      "sha256": "6055bbb4b4cf2e37bad9e4fc0473bd938fde3e8d3e4fa0f6cd4003a78c3a8e04",
-      "updated_at": "2026-12-24T14:21:48Z",
+      "sha256": "ab2abf64c745dae266ddd81da2236cf9092337deb40dc293b9ec2c277dbb2466",
+      "updated_at": "2026-12-24T14:21:51Z",
       "writer_action": "apply",
       "approval": null
     }

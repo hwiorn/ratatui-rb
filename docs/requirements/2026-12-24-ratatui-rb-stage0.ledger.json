@@ -532,9 +532,81 @@
           }
         }
       ]
+    },
+    {
+      "id": "REQ-RTUI-8",
+      "title": "새 기능의 RBS 서명이 실제 메서드와 맞는다",
+      "level": "L1",
+      "origin": "user_confirmed",
+      "source_ref": "docs/interviews/2026-12-24-tlruby-design.md#타입 검사",
+      "observation": {
+        "given": "Rust로 만든 새 메서드가 있다",
+        "when": "rbs validate와 실행 중 검사를 켠 spec을 돌린다",
+        "then": "서명이 없거나 실제 인자와 반환값이 서명과 다르면 실패한다"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/rbs_runtime_spec.rb",
+            "cases": [
+              "새 메서드의 서명이 빠짐",
+              "반환 타입이 틀린 서명"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "소스 상태만 읽는 검사라 순서가 없다"
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "로컬 도구만 쓰고 외부 서비스에 기대지 않는다"
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "개발 중에만 돌고 외부 입력을 받지 않는다"
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "새 메서드 몇 개만 검사해 비용이 작다"
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/rbs_runtime_spec.rb",
+            "cases": [
+              "메서드 이름과 기대 타입을 표시"
+            ]
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/rbs_runtime_spec.rb",
+            "depth": "entrypoint"
+          }
+        }
+      ]
     }
   ],
   "contracts": [
-    "docs/requirements/2026-12-24-ratatui-rb-stage0.allium"
+    "docs/requirements/2026-12-24-ratatui-rb-stage0.allium",
+    "docs/requirements/2026-12-24-ratatui-rb-stage0-types.allium"
   ]
 }
