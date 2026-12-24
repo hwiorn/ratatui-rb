@@ -252,8 +252,8 @@
             "kind": "test",
             "ref": "spec/terminal_input_spec.rb",
             "cases": [
-              "대기 시간 0",
-              "대기 시간 200"
+              "대기 시간 0 -> answers poll(0) at once, true only while input is waiting",
+              "대기 시간 200 -> returns false after the full 200 ms when nothing arrives"
             ]
           }
         },
@@ -263,8 +263,8 @@
             "kind": "test",
             "ref": "spec/terminal_input_spec.rb",
             "cases": [
-              "대기 중에 Thread#raise로 중단",
-              "대기 중에 이벤트가 도착"
+              "대기 중에 Thread#raise로 중단 -> stops a waiting poll on Thread#raise and keeps reading afterwards",
+              "대기 중에 이벤트가 도착 -> returns an event that arrives during the wait, with other threads running"
             ]
           }
         },
@@ -706,6 +706,12 @@
       "ids": [
         "REQ-RTUI-1",
         "REQ-RTUI-3"
+      ]
+    },
+    {
+      "approval": "SPECCHG-20261224-TEST-NAMES",
+      "ids": [
+        "REQ-RTUI-4"
       ]
     }
   ]
