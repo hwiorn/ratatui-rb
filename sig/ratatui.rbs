@@ -278,6 +278,15 @@ module Ratatui
     def cell: (Integer x, Integer y) -> Cell?
     def line: (Integer y) -> String?
     def lines: () -> Array[String]
+    # Report a paste as one event. Writes nothing on a test terminal.
+    def enable_bracketed_paste: () -> void
+    def disable_bracketed_paste: () -> void
+    # Ask for the extended key protocol, so that modified keys and releases are
+    # reported. false if the terminal does not support it, and for a test terminal.
+    # Waits up to 2 seconds for a terminal that never answers the support query.
+    def enable_keyboard_enhancement: () -> bool
+    def disable_keyboard_enhancement: () -> void
+    # Also turns off the modes enabled above.
     def close: () -> void
     def closed?: () -> bool
   end
