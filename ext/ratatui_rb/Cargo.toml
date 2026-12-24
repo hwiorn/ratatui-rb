@@ -14,6 +14,9 @@ crate-type = ["cdylib"]
 magnus = "0.9.4"
 rb-sys = { version = "0.9.128", features = ["stable-api-compiled-fallback"] }
 ratatui = { version = "0.30.1", features = ["scrolling-regions", "palette"] }
+# Level-triggered input source: the default one leaves input past a read unread.
+# After changing features, touch a source file: `rake compile` can keep the old library.
+crossterm = { version = "0.29", features = ["use-dev-tty"] }
 # Pinned to the same version ratatui-core depends on so the `palette::Hsl` /
 # `Hsluv` types passed to `Color::from_hsl`/`from_hsluv` are identical.
 palette = { version = "0.7.6", default-features = false, features = ["libm"] }

@@ -127,15 +127,20 @@ fn event_to_hash(ruby: &Ruby, event: Event) -> Result<RHash, Error> {
         Event::FocusLost => {
             hash.aset(type_key, ruby.to_symbol("focus_lost"))?;
         }
-        _ => {
-            hash.aset(type_key, ruby.to_symbol("unknown"))?;
+        Event::Paste(text) => {
+            hash.aset(type_key, ruby.to_symbol("paste"))?;
+            hash.aset(ruby.to_symbol("text"), text)?;
         }
     }
     Ok(hash)
 }
 
+/// crossterm's `use-dev-tty` source returns from a zero wait before it looks at
+/// any input, so `poll(0)` waits this long instead.
+const ZERO_TIMEOUT_MS: u64 = 1;
+
 fn poll(ruby: &Ruby, timeout_ms: u64) -> Result<bool, Error> {
-    event::poll(Duration::from_millis(timeout_ms))
+    event::poll(Duration::from_millis(timeout_ms.max(ZERO_TIMEOUT_MS)))
         .map_err(|error| Error::new(ruby.exception_runtime_error(), error.to_string()))
 }
 
