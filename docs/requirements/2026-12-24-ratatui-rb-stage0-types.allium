@@ -1,0 +1,5 @@
+# ratatui-rb 새 기능의 타입 서명 requirements
+# 원장: docs/requirements/2026-12-24-ratatui-rb-stage0.ledger.json
+
+# REQ-RTUI-8
+default native-rbs: Rust로 만든 새 메서드가 있다 AND rbs validate와 실행 중 검사를 켠 spec을 돌린다 → 서명이 없거나 실제 인자와 반환값이 서명과 다르면 실패한다

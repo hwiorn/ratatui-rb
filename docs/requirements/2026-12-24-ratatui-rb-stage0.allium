@@ -1,0 +1,23 @@
+# ratatui-rb 입력과 화면 기능 requirements
+# 원장: docs/requirements/2026-12-24-ratatui-rb-stage0.ledger.json
+
+# REQ-RTUI-1
+default paste-event: bracketed paste를 켠 터미널이 있다 AND 사용자가 여러 줄 글을 붙여넣는다 → Events.read가 type이 paste이고 text에 전체 글이 든 해시 하나를 돌려준다
+
+# REQ-RTUI-2
+default terminal-modes: Terminal이 열려 있다 AND enable_bracketed_paste 또는 enable_keyboard_enhancement를 부르고 나중에 닫는다 → 모드가 켜지고, 닫을 때 켠 모드만 원래대로 돌아간다
+
+# REQ-RTUI-3
+default shift-enter: 키보드 확장 모드가 켜져 있다 AND 터미널이 Shift+Enter를 확장 형식으로 보낸다 → key가 enter이고 modifiers에 shift가 든 이벤트가 오며, 떼는 동작은 kind가 release로 구분된다
+
+# REQ-RTUI-4
+default gvl-release: Ruby 스레드 두 개가 있다 AND 한 스레드가 Events.poll(200)으로 기다린다 → 다른 스레드가 그동안 멈추지 않고 계속 실행된다
+
+# REQ-RTUI-5
+default synchronized-draw: 실제 터미널에 연결된 Terminal이 있다 AND draw를 synchronized 옵션으로 부른다 → 출력이 동기화 시작과 끝 제어 문자로 정확히 한 번 감싸진다
+
+# REQ-RTUI-6
+default frame-cells: draw 블록 안에서 위젯을 이미 그렸다 AND frame.cell(x, y)로 읽고 frame.set_cell_style(x, y, style)로 바꾼다 → 읽은 글자가 방금 그린 글자와 같고, 바꾼 색이 최종 화면에 나온다
+
+# REQ-RTUI-7
+default backward-compatible: 0.3.0을 쓰던 프로그램이 있다 AND 새 기능을 쓰지 않고 새 버전으로 올린다 → 기존 spec이 모두 통과하고 타입 서명과 새 메서드 문서가 함께 제공된다
