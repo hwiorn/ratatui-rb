@@ -727,4 +727,36 @@ module Ratatui
     def to_s: () -> String
     def inspect: () -> String
   end
+
+  # An image made to fit a size and a byte limit, as Pi's image resizing does it.
+  class ImageData < Struct[String | Integer | bool]
+    # Why fit could not return an image.
+    class Error < StandardError
+    end
+
+    # Fits a PNG, JPEG, GIF, WebP or BMP image within max_width x max_height, in
+    # fewer than max_bytes bytes of base64. An original already within them comes
+    # back byte for byte; otherwise the result is a PNG or a JPEG, turned as the
+    # EXIF of a JPEG or WebP says, without colour profile. formats lists the MIME
+    # types the caller can use, nil meaning any: an original of another type is
+    # written again. Raises Error for bytes that are no such image, for more
+    # pixels or decoding memory than the limits allow (150 megapixels, 512 MiB,
+    # 1 GiB for a JPEG in several scans) and when nothing is small enough; raises
+    # ArgumentError for a limit below 1.
+    def self.fit: (String bytes, max_width: Integer, max_height: Integer, max_bytes: Integer, ?formats: Array[String]?) -> ImageData
+
+    def self.new: (String data, String mime_type, Integer width, Integer height, Integer original_width, Integer original_height, bool resized) -> instance
+
+    attr_reader data: String
+    attr_reader mime_type: String
+    attr_reader width: Integer
+    attr_reader height: Integer
+    # The size of the picture as given, after the EXIF turn.
+    attr_reader original_width: Integer
+    attr_reader original_height: Integer
+    # Whether it was sized or encoded again to meet the limits; false when it is
+    # the original or only its format changed.
+    attr_reader resized: bool
+    def resized?: () -> bool
+  end
 end

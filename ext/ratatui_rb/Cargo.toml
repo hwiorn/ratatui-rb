@@ -22,6 +22,8 @@ crossterm = { version = "0.29", features = ["use-dev-tty"] }
 palette = { version = "0.7.6", default-features = false, features = ["libm"] }
 # For the Calendar widget's date type; pinned to ratatui-widgets' time version.
 time = { version = "0.3.47", default-features = false }
+# Decodes, resizes and encodes for ImageData.fit, with only the formats it takes.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 
 # Makes the input reader non-blocking (src/input_reader.rs). Already built for crossterm.
 [target.'cfg(unix)'.dependencies]

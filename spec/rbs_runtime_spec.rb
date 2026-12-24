@@ -104,4 +104,32 @@ RSpec.describe "RBS runtime check", skip: (Gem.win_platform? && "needs a Unix PT
       expect(checked).to eq(unhooked: [], supported: supported, violations: ["RBS::Test::Tester::TypeError"] * 2)
     end
   end
+
+  it "accepts ImageData.fit and rejects a limit that is not an Integer" do
+    checked = pty_eval(<<~'RUBY'.sub("SIG", File.expand_path("../sig", __dir__).inspect))
+      require "rbs"
+      require "rbs/test"
+      loader = RBS::EnvironmentLoader.new
+      loader.add(path: Pathname(SIG))
+      env = RBS::Environment.from_loader(loader).resolve_type_names
+      RBS::Test::Tester.new(env: env).install!(Ratatui::ImageData, sample_size: 100, unchecked_classes: [])
+
+      # A 1x1 24 bit BMP.
+      header = [58, 0, 54, 40, 1, 1, 1, 24, 0, 4, 0, 0, 0, 0].pack("VVVVl<l<vvVVVVVV")
+      bytes = "BM".b + header + "\0\0\xff\0".b
+      result = Ratatui::ImageData.fit(bytes, max_width: 1, max_height: 1, max_bytes: 100)
+      converted = Ratatui::ImageData.fit(bytes, max_width: 1, max_height: 1, max_bytes: 200,
+                                         formats: ["image/png"])
+      wrong = [{ max_width: "1" }, { formats: "image/png" }].map do |argument|
+        Ratatui::ImageData.fit(bytes, max_width: 1, max_height: 1, max_bytes: 100, **argument)
+        nil
+      rescue RBS::Test::Tester::TypeError => e
+        e.class.name
+      end
+      { mime_types: [result.mime_type, converted.mime_type], violations: wrong,
+        unhooked: Ratatui::ImageData.method(:fit).source_location.nil? }
+    RUBY
+    expect(checked).to eq(mime_types: ["image/bmp", "image/png"],
+                          violations: ["RBS::Test::Tester::TypeError"] * 2, unhooked: false)
+  end
 end
