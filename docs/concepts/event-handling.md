@@ -91,6 +91,66 @@ handle = lambda do |event|
 end
 ```
 
+### Pasted text
+
+A terminal normally types pasted text as if each character were a key, so a
+pasted newline looks like Enter. With bracketed paste enabled the whole text
+arrives as one event, `{ type: :paste, text: "..." }`:
+
+```ruby
+require "ratatui"
+
+terminal = Ratatui::Terminal.new
+begin
+  terminal.enable_bracketed_paste
+  text = +""
+  loop do
+    terminal.draw { |frame| frame.render_full(text) }
+    event = Ratatui::Events.read
+    break if event[:key] == "q"
+
+    text << event[:text] if event[:type] == :paste
+  end
+ensure
+  terminal.close
+end
+```
+
+The terminal must remove the paste end marker (`ESC[201~`) from the pasted text;
+one left in ends the paste there. Windows reports pasted text as keys.
+
+### Shift+Enter and key releases
+
+`enable_keyboard_enhancement` asks the terminal for its extended key protocol and
+returns whether it has one:
+
+```ruby
+require "ratatui"
+
+terminal = Ratatui::Terminal.new
+begin
+  status = terminal.enable_keyboard_enhancement ? "Shift+Enter works" : "No Shift+Enter"
+  loop do
+    terminal.draw { |frame| frame.render_full("#{status}, q quits") }
+    event = Ratatui::Events.read
+    next unless event[:type] == :key && event[:kind] != :release
+    break if event[:key] == "q"
+
+    status = "New line" if event[:key] == :enter && event[:modifiers].include?(:shift)
+  end
+ensure
+  terminal.close
+end
+```
+
+With the protocol, keys also report `:repeat` and `:release`. The call waits up
+to 2 seconds for a terminal that never answers, with other threads running; an
+interrupt takes effect when the wait ends, and keys typed meanwhile arrive
+afterwards. Do not close the terminal during the call, or its answer goes to
+whatever reads next. A terminal that answers only half of the question hangs the
+call: no thread gets input after that, and the process cannot exit. On Windows
+the call returns false.
+
 ### Mouse events
 
 First, enable mouse capture:
@@ -140,18 +200,41 @@ Ratatui::Events.disable_mouse
 
 ## Handling multiple event sources
 
-Because `Events.read` is blocking, apps with multiple inputs (network, timers, file I/O) typically
-use one of these approaches:
+`Events.poll` and `Events.read` release Ruby's global lock while they wait, so
+threads that do network, timer or file work keep running. Poll with a timeout
+and collect their results between frames:
 
-- **Multiplexed polling** — Use a non-blocking read with a select/poll mechanism on the file
-  descriptor returned by the backend's event source.
-- **Multiple threads** — Spawn a thread that reads events and sends them to the main loop via a
-  message queue; the main thread wakes on a timeout or message arrival.
-- **Integration with an event loop** — Embed the render-poll-update cycle in a larger async runtime
-  or event reactor.
+```ruby
+require "ratatui"
 
-This is backend-dependent and beyond the scope of ratatui-rb itself; see your terminal library's
-documentation.
+results = Thread::Queue.new
+terminal = Ratatui::Terminal.new
+begin
+  worker = Thread.new { sleep 0.2; results << "done" }
+  status = "working"
+  loop do
+    status = results.pop unless results.empty?
+    terminal.draw { |frame| frame.render_full("#{status}, q quits") }
+    next unless Ratatui::Events.poll(100)
+    break if Ratatui::Events.read[:key] == "q"
+  end
+ensure
+  worker&.kill
+  terminal.close
+end
+```
+
+`Thread#raise`, `Thread#kill`, `Timeout` and signals end a wait within about
+50 ms. There are limits:
+
+- Without a controlling terminal (after `setsid`, in some containers), when
+  `$stdin` is another terminal, or when the input's file descriptor cannot be
+  identified at first use (no `/dev/fd`), a half-received key sequence can make a
+  wait outlast its timeout.
+- With no input, `poll(0)` may wait up to 1 ms.
+- A child forked while a thread waits gets no input.
+- While one thread waits, another thread's `poll` may answer false for input the
+  first is about to take.
 
 ## A complete example
 

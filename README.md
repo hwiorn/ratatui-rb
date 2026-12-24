@@ -94,6 +94,137 @@ or row, not the selection. Use them for large jumps when you know the
 viewport. Otherwise call `select` alone and let Ratatui adjust the offset.
 Reset a reused standalone buffer before redrawing a whole screen.
 
+## Input, frames and images (next release)
+
+All of this is opt-in. A program that uses none of it sends the terminal the
+same bytes as before.
+
+### Paste and Shift+Enter
+
+```ruby
+require "ratatui"
+
+terminal = Ratatui::Terminal.new
+begin
+  terminal.enable_bracketed_paste
+  terminal.enable_keyboard_enhancement # false if the terminal cannot
+  typed = +""
+  loop do
+    terminal.draw { |frame| frame.render_full(typed) }
+    event = Ratatui::Events.read
+    case event[:type]
+    when :paste then typed << event[:text]
+    when :key
+      next if event[:kind] == :release
+      break if event[:key] == "q"
+
+      typed << "\n" if event[:key] == :enter && event[:modifiers].include?(:shift)
+    end
+  end
+ensure
+  terminal.close
+end
+```
+
+Pasted text arrives whole, as one `:paste` event. With keyboard enhancement,
+Shift+Enter is told apart from Enter and keys also report `:repeat` and
+`:release`, so skip releases when counting key presses. `close` turns both modes
+off; `disable_bracketed_paste` and `disable_keyboard_enhancement` do so earlier.
+On Windows pasted text arrives as keys, `enable_keyboard_enhancement` returns
+false, and releases are reported anyway. See
+[event handling](docs/concepts/event-handling.md) for the limits.
+
+### Waiting for input while other threads run
+
+```ruby
+require "ratatui"
+
+terminal = Ratatui::Terminal.new
+begin
+  ticks = 0
+  ticker = Thread.new { loop { ticks += 1; sleep 0.05 } }
+  loop do
+    terminal.draw { |frame| frame.render_full("#{ticks} ticks, q quits") }
+    next unless Ratatui::Events.poll(100)
+    break if Ratatui::Events.read[:key] == "q"
+  end
+ensure
+  ticker&.kill
+  terminal.close
+end
+```
+
+`Events.poll` and `Events.read` let other Ruby threads run while they wait, and
+`Thread#raise`, `Thread#kill`, `Timeout` and signals end a wait within about
+50 ms. Without a controlling terminal, or when `$stdin` is another terminal, a
+half-received key sequence can make a wait outlast its timeout. A child forked
+while a thread waits gets no input.
+
+### Synchronized drawing
+
+```ruby
+require "ratatui"
+
+terminal = Ratatui::Terminal.new
+begin
+  terminal.draw(synchronized: true) { |frame| frame.render_full("No tearing") }
+ensure
+  terminal.close
+end
+```
+
+A terminal that supports synchronized output shows the frame at once; others
+ignore the request. The old screen stays visible while the block runs.
+
+### Reading and restyling cells
+
+```ruby
+require "ratatui"
+
+terminal = Ratatui::Terminal.test(11, 1)
+terminal.draw do |frame|
+  frame.render_full("hello world")
+  yellow = Ratatui::Style.new.fg(:yellow)
+  11.times do |x|
+    frame.set_cell_style(x, 0, yellow) if frame.cell(x, 0).symbol == "o"
+  end
+end
+puts terminal.line(0)
+puts terminal.cell(4, 0).style.fg
+```
+
+Inside `draw`, `frame.cell(x, y)` returns what has been drawn there, or nil
+outside the area. `set_cell_style` changes the style and keeps the character; it
+raises `ArgumentError` outside the area. The second half of a wide character
+reads as `" "`, and restyling it restyles the whole character.
+
+### Fitting an image
+
+```ruby
+require "ratatui"
+
+image = Ratatui::ImageData.fit(
+  File.binread("photo.png"),
+  max_width: 2000, max_height: 2000, max_bytes: 4_718_592,
+  formats: %w[image/png image/jpeg image/gif image/webp]
+)
+puts "#{image.original_width}x#{image.original_height} to " \
+     "#{image.width}x#{image.height} #{image.mime_type}, #{image.data.bytesize} bytes"
+```
+
+`ImageData.fit` takes PNG, JPEG, GIF, WebP or BMP bytes. An image within the
+limits comes back byte for byte; otherwise it is resized or encoded again as PNG
+or JPEG, until its base64 form is shorter than `max_bytes`. `formats:` lists the
+types you can use; leave it out to accept any. Encoding again applies the EXIF
+rotation of JPEG and WebP, drops colour profiles and keeps only the first frame
+of an animation. JPEG output has no transparency.
+
+It raises `Ratatui::ImageData::Error` for data it cannot decode, for images over
+150 megapixels or needing too much memory to decode (512 MiB of pixels, or 1 GiB
+for a JPEG in several scans), and when nothing is small enough. Large photos can
+need about 1 GB of memory for a moment. Other threads keep running, and an
+interrupt takes effect between attempts.
+
 ## Explore
 
 - [Installation and troubleshooting](docs/installation.md)

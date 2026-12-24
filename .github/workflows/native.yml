@@ -85,6 +85,11 @@ jobs:
         run: rustup default stable
       - if: matrix.target.docker
         run: ABI=${{ matrix.ruby }} sh script/container.sh compile
+        env:
+          # arm runs under QEMU here. The examples tagged native_speed assert time
+          # limits and peak memory, which would measure the emulator. Every other
+          # job runs them.
+          SPEC_OPTS: ${{ matrix.target.platform == 'arm-linux-gnueabihf' && '--tag ~native_speed' || '' }}
       - if: ${{ !matrix.target.docker }}
         shell: bash
         run: |

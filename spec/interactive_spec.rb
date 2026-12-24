@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require_relative "../examples/example_helper"
+require_relative "support/pty"
 
 RSpec.describe "interactive example runner" do
   it "skips idle redraws but reacts to resize and input, then restores the terminal" do
@@ -19,5 +20,20 @@ RSpec.describe "interactive example runner" do
     )
     expect(draws).to eq(%w[abc abc xyz])
     expect(terminal.closed?).to be(true)
+  end
+
+  # REQ-RTUI-7: a program written for 0.3.0 gets none of the new terminal modes.
+  it "writes none of the new control sequences unless a program asks",
+     skip: (Gem.win_platform? && "needs a Unix PTY") do
+    script = <<~RUBY
+      require #{File.expand_path("../examples/example_helper", __dir__).inspect}
+      $stdout.write(#{PtyHelpers::READY.inspect})
+      $stdout.flush
+      ExampleHelper.run(view: ->(frame) { frame.render_full("abc") })
+    RUBY
+    output = pty_session(script, keyboard: :supported, input: "q")
+    expect(output).to include("abc", "\e[?1049h", "\e[?1049l")
+    # Bracketed paste, the keyboard query and flags, and synchronized output.
+    ["\e[?2004", "\e[?u", "\e[>", "\e[?2026"].each { |sequence| expect(output).not_to include(sequence) }
   end
 end

@@ -30,4 +30,7 @@ jobs:
           bundler-cache: true
       - run: bundle exec rbs -I sig validate
       - run: bundle exec rake
+      # The signatures against what the built extension takes and returns.
+      - if: runner.os == 'Linux'
+        run: script/check-types
       - run: gem build ratatui-rb.gemspec --strict
