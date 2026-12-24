@@ -1,0 +1,7 @@
+#!/bin/sh
+# Validates the signatures and checks them against the built extension.
+set -eu
+cd "$(dirname "$0")/.."
+bundle exec rbs -I sig validate
+bundle exec rspec spec/rbs_runtime_spec.rb
+echo "TYPES OK"

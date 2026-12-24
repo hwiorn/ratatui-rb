@@ -7,12 +7,18 @@
 //! behavior (the sole `unsafe` in this module is guarded by that counter).
 
 use std::cell::{Cell, RefCell};
-use std::io::Stdout;
+use std::io::{self, stdout, ErrorKind, Stdout};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use magnus::{function, method, prelude::*, Error, RModule, Ruby, Value};
 use ratatui::backend::{Backend, CrosstermBackend, TestBackend};
+use ratatui::crossterm::event::{
+    DisableBracketedPaste, EnableBracketedPaste, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
+};
+use ratatui::crossterm::terminal::supports_keyboard_enhancement;
+use ratatui::crossterm::{execute, Command};
 use ratatui::{Frame, Terminal};
 
 use crate::buffer::{RBuffer, RCell};
@@ -101,6 +107,18 @@ pub struct RTerminal {
     inner: RefCell<TerminalKind>,
     closed: Cell<bool>,
     generation: Arc<AtomicU64>,
+    bracketed_paste: Cell<bool>,
+    keyboard_enhancement: Cell<bool>,
+}
+
+/// Writes `command` only when that moves `mode` to `on`, so a mode is never
+/// entered twice and only an entered mode is left.
+fn switch_mode(mode: &Cell<bool>, on: bool, command: impl Command) -> io::Result<()> {
+    if mode.get() != on {
+        execute!(stdout(), command)?;
+        mode.set(on);
+    }
+    Ok(())
 }
 
 fn run_draw<B>(
@@ -135,6 +153,8 @@ impl RTerminal {
             inner: RefCell::new(TerminalKind::Crossterm(terminal)),
             closed: Cell::new(false),
             generation: Arc::new(AtomicU64::new(0)),
+            bracketed_paste: Cell::new(false),
+            keyboard_enhancement: Cell::new(false),
         })
     }
 
@@ -145,6 +165,8 @@ impl RTerminal {
             inner: RefCell::new(TerminalKind::Test(terminal)),
             closed: Cell::new(false),
             generation: Arc::new(AtomicU64::new(0)),
+            bracketed_paste: Cell::new(false),
+            keyboard_enhancement: Cell::new(false),
         })
     }
 
@@ -261,13 +283,69 @@ impl RTerminal {
         rb_self.snapshot(ruby, "buffer", |buffer| RBuffer(RefCell::new(buffer.clone())))
     }
 
+    fn is_crossterm(&self, ruby: &Ruby) -> Result<bool, Error> {
+        Ok(matches!(&*self.access(ruby)?, TerminalKind::Crossterm(_)))
+    }
+
+    /// A test terminal has no TTY to write to, so its modes stay off.
+    fn set_mode(&self, ruby: &Ruby, mode: &Cell<bool>, on: bool, command: impl Command) -> Result<(), Error> {
+        if self.is_crossterm(ruby)? {
+            switch_mode(mode, on, command)
+                .map_err(|error| Error::new(ruby.exception_runtime_error(), error.to_string()))?;
+        }
+        Ok(())
+    }
+
+    fn enable_bracketed_paste(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
+        rb_self.set_mode(ruby, &rb_self.bracketed_paste, true, EnableBracketedPaste)
+    }
+
+    fn disable_bracketed_paste(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
+        rb_self.set_mode(ruby, &rb_self.bracketed_paste, false, DisableBracketedPaste)
+    }
+
+    fn enable_keyboard_enhancement(ruby: &Ruby, rb_self: &Self) -> Result<bool, Error> {
+        if !rb_self.is_crossterm(ruby)? {
+            return Ok(false);
+        }
+        if rb_self.keyboard_enhancement.get() {
+            return Ok(true);
+        }
+        let supported = match supports_keyboard_enhancement() {
+            Ok(supported) => supported,
+            // crossterm reports a terminal that never answers the query as `Other`, after 2 s.
+            Err(error) if error.kind() == ErrorKind::Other => false,
+            Err(error) => return Err(Error::new(ruby.exception_runtime_error(), error.to_string())),
+        };
+        if supported {
+            let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                | KeyboardEnhancementFlags::REPORT_EVENT_TYPES;
+            rb_self.set_mode(ruby, &rb_self.keyboard_enhancement, true, PushKeyboardEnhancementFlags(flags))?;
+        }
+        Ok(supported)
+    }
+
+    fn disable_keyboard_enhancement(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
+        rb_self.set_mode(ruby, &rb_self.keyboard_enhancement, false, PopKeyboardEnhancementFlags)
+    }
+
+    /// Turns off every mode still on, trying each even if another fails.
+    fn disable_modes(&self) -> io::Result<()> {
+        let keyboard = switch_mode(&self.keyboard_enhancement, false, PopKeyboardEnhancementFlags);
+        let paste = switch_mode(&self.bracketed_paste, false, DisableBracketedPaste);
+        keyboard.and(paste)
+    }
+
     fn restore(&self) -> Result<(), String> {
         if self.closed.get() {
             return Ok(());
         }
         let inner = self.inner.try_borrow().map_err(|_| Self::BUSY.to_owned())?;
         if matches!(&*inner, TerminalKind::Crossterm(_)) {
-            ratatui::try_restore().map_err(|error| error.to_string())?;
+            // The keyboard flag stack belongs to the alternate screen, so modes go off first.
+            let modes = self.disable_modes();
+            let screen = ratatui::try_restore();
+            modes.and(screen).map_err(|error| error.to_string())?;
         }
         self.closed.set(true);
         Ok(())
@@ -312,6 +390,10 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     terminal.define_method("line", method!(RTerminal::line, 1))?;
     terminal.define_method("lines", method!(RTerminal::lines, 0))?;
     terminal.define_method("buffer", method!(RTerminal::buffer, 0))?;
+    terminal.define_method("enable_bracketed_paste", method!(RTerminal::enable_bracketed_paste, 0))?;
+    terminal.define_method("disable_bracketed_paste", method!(RTerminal::disable_bracketed_paste, 0))?;
+    terminal.define_method("enable_keyboard_enhancement", method!(RTerminal::enable_keyboard_enhancement, 0))?;
+    terminal.define_method("disable_keyboard_enhancement", method!(RTerminal::disable_keyboard_enhancement, 0))?;
     terminal.define_method("close", method!(RTerminal::close, 0))?;
     terminal.define_method("closed?", method!(RTerminal::closed, 0))?;
 
