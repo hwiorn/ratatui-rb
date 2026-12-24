@@ -13,6 +13,7 @@ mod chart;
 mod charts;
 mod events;
 mod geometry;
+mod input_reader;
 mod layout;
 mod style;
 mod terminal;

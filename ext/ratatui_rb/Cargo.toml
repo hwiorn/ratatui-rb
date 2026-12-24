@@ -22,3 +22,7 @@ crossterm = { version = "0.29", features = ["use-dev-tty"] }
 palette = { version = "0.7.6", default-features = false, features = ["libm"] }
 # For the Calendar widget's date type; pinned to ratatui-widgets' time version.
 time = { version = "0.3.47", default-features = false }
+
+# Makes the input reader non-blocking (src/input_reader.rs). Already built for crossterm.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

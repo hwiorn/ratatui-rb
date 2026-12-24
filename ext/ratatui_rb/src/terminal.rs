@@ -7,7 +7,7 @@
 //! behavior (the sole `unsafe` in this module is guarded by that counter).
 
 use std::cell::{Cell, RefCell};
-use std::io::{self, stdout, ErrorKind, Stdout};
+use std::io::{self, stdout, ErrorKind, Stdout, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -22,6 +22,7 @@ use ratatui::crossterm::{execute, Command};
 use ratatui::{Frame, Terminal};
 
 use crate::buffer::{RBuffer, RCell};
+use crate::events::without_gvl;
 use crate::geometry::{RRect, RSize};
 use crate::widgets;
 
@@ -311,7 +312,16 @@ impl RTerminal {
         if rb_self.keyboard_enhancement.get() {
             return Ok(true);
         }
-        let supported = match supports_keyboard_enhancement() {
+        crate::input_reader::prepare()
+            .map_err(|error| Error::new(ruby.exception_runtime_error(), error.to_string()))?;
+        // The query waits up to 2 s for the terminal, so other threads run meanwhile.
+        let answer = loop {
+            match without_gvl(supports_keyboard_enhancement) {
+                Some(answer) => break answer,
+                None => ruby.thread_check_ints()?,
+            }
+        };
+        let supported = match answer {
             Ok(supported) => supported,
             // crossterm reports a terminal that never answers the query as `Other`, after 2 s.
             Err(error) if error.kind() == ErrorKind::Other => false,
@@ -363,7 +373,9 @@ impl RTerminal {
 impl Drop for RTerminal {
     fn drop(&mut self) {
         if let Err(message) = self.restore() {
-            eprintln!("ratatui-rb: terminal restore failed: {message}");
+            // Not eprintln!: it panics when stderr is the terminal that just
+            // failed, and a panic in drop aborts. There is nowhere else to report.
+            let _ = writeln!(io::stderr(), "ratatui-rb: terminal restore failed: {message}");
         }
     }
 }

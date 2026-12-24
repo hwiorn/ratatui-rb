@@ -65,7 +65,8 @@ module PtyHelpers
     raise "PTY child ended with #{result.inspect}, expected exit #{status}: #{output.inspect}"
   ensure
     if pid
-      Process.kill(:KILL, pid)
+      # The child leads its session, so its group holds what it forked as well.
+      Process.kill(:KILL, -pid)
       Process.wait(pid)
     end
     reader&.close

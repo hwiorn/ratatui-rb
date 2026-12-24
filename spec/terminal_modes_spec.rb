@@ -133,6 +133,41 @@ RSpec.describe "Ratatui::Terminal input modes", skip: (Gem.win_platform? && "nee
     expect(out).to include("No space left on device", "|[true, false]|true", paste_off, leave)
   end
 
+  # A silent terminal, and one that stops half-way through its reply.
+  { "a silent terminal" => "", "a terminal that stops half-way through its reply" => "\e[" }.each do |name, reply|
+    it "ends the keyboard query within about 2 s on #{name}, with threads running" do
+      result, seconds, ticks = pty_eval(<<~RUBY, keyboard: :silent, input: reply)
+        terminal = Ratatui::Terminal.new
+        ticks = 0
+        Thread.new { loop { sleep 0.05; ticks += 1 } }
+        $stdout.write(#{PtyHelpers::READY.inspect})
+        $stdout.flush
+        sleep 0.1
+        before = ticks
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        result = terminal.enable_keyboard_enhancement
+        seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+        during = ticks - before
+        terminal.close
+        [result, seconds, during]
+      RUBY
+      expect(result).to be(false)
+      expect(seconds).to be < 2.5
+      expect(ticks).to be >= 20
+    end
+  end
+
+  # /dev/full fails every write, so restoring on drop fails and so does the report.
+  it "exits cleanly when a dropped terminal cannot report its failed restore",
+     skip: (!File.exist?("/dev/full") && "needs /dev/full") do
+    pty_run(<<~RUBY)
+      t = Ratatui::Terminal.new
+      t.enable_bracketed_paste
+      $stdout.reopen("/dev/full", "w")
+      $stderr.reopen("/dev/full", "w")
+    RUBY
+  end
+
   it "refuses to change modes on a closed terminal" do
     terminal = Ratatui::Terminal.test(8, 2)
     terminal.close
