@@ -267,4 +267,47 @@ RSpec.describe "Ratatui::Frame of a suspended draw block" do
       expect(output).to eq("Ratatui::Frame used outside of its draw block")
     end
   end
+
+  # A String in another encoding is converted as it is rendered. The first such
+  # conversion loads a converter, and loading walks $LOAD_PATH, which here holds
+  # an object whose to_path ends the draw and collects the garbage.
+  # The bytes stay escaped here because they are written into the child source.
+  %w[render_full render_widget].product([["EUC-KR", "\\xC7\\xD1"], ["Shift_JIS", "\\x93\\xFA"]])
+                               .each do |method, (encoding, bytes)|
+    it "raises from #{method} when loading the #{encoding} converter ends the draw" do
+      output = run_child(<<~RUBY)
+        t = Ratatui::Terminal.test(20, 5)
+        frame = nil
+        drawing = Fiber.new { t.draw { |f| frame = f; Fiber.yield } }
+        drawing.resume
+        area = frame.area
+        text = "#{bytes}".dup.force_encoding("#{encoding}")
+        ended = false
+        hook = Object.new
+        hook.define_singleton_method(:to_path) do
+          unless ended
+            ended = true
+            drawing.resume
+            churn
+          end
+          "/nonexistent"
+        end
+        $LOAD_PATH.unshift(hook)
+        begin
+          #{method == "render_full" ? "frame.render_full(text)" : "frame.render_widget(text, area)"}
+          print "rendered"
+        rescue RuntimeError => e
+          print e.message
+        end
+        print " while loading: ", ended
+      RUBY
+      expect(output.lines.last).to eq("Ratatui::Frame used outside of its draw block while loading: true")
+    end
+  end
+
+  it "renders a String of another encoding into a live frame" do
+    terminal = Ratatui::Terminal.test(4, 1)
+    terminal.draw { |frame| frame.render_full("\xC7\xD1".dup.force_encoding("EUC-KR")) }
+    expect(terminal.cell(0, 0).symbol).to eq("\uD55C")
+  end
 end
