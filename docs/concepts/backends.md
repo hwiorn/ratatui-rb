@@ -71,6 +71,10 @@ end
 `Terminal.new` restores the previous terminal state on close (leaves raw mode and the alternate
 screen). `Terminal.test` simply resets its buffer.
 
+`close` also turns off bracketed paste and keyboard enhancement if the program
+turned them on. `disable_bracketed_paste` and `disable_keyboard_enhancement` do
+so earlier. See [event handling](event-handling.md) for what the modes do.
+
 Check if a terminal is closed:
 
 ```ruby
@@ -94,6 +98,44 @@ terminal.draw { |frame| ... }
 
 Hands you a `Frame` for the current backbuffer. Render your widgets inside the block. On return,
 the terminal computes the diff and flushes changed cells to the screen.
+
+To keep a large redraw from tearing, ask for synchronized output:
+
+```ruby
+require "ratatui"
+
+terminal = Ratatui::Terminal.new
+begin
+  terminal.draw(synchronized: true) { |frame| frame.render_full("All at once") }
+ensure
+  terminal.close
+end
+```
+
+The frame is sent between the begin and end marks of one synchronized update,
+also when the block raises. Terminals without the feature ignore the marks. The
+screen does not change while the block runs, so keep the block short.
+
+### Reading and restyling cells
+
+Inside `draw` you can look at what is drawn and change its style, for effects
+such as a highlight that moves across a line:
+
+```ruby
+require "ratatui"
+
+terminal = Ratatui::Terminal.test(10, 1)
+terminal.draw do |frame|
+  frame.render_full("Loading...")
+  frame.set_cell_style(0, 0, Ratatui::Style.new.fg(:cyan)) if frame.cell(0, 0)
+end
+puts terminal.cell(0, 0).style.fg
+```
+
+`cell` returns a copy, or nil outside the area. `set_cell_style` keeps the
+character and raises `ArgumentError` outside the area. A terminal colours a wide
+character from its first cell, so restyling its second cell restyles the first
+too. The frame cannot be used after the block returns.
 
 ### Size and cursor
 

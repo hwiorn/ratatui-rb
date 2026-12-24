@@ -680,6 +680,8 @@ RSpec.describe "Ratatui::ImageData.fit" do
       expect(Integer(growth)).to be < 1024 * 1024
     end
 
+    # Examples tagged native_speed assert time or peak memory, so the emulated CI
+    # job leaves them out.
     def expect_refused_unread(bytes, reason)
       message, used, reserved = fit_in_child(bytes)
       expect(message).to match(reason)
@@ -687,34 +689,34 @@ RSpec.describe "Ratatui::ImageData.fit" do
       expect(reserved).to be < 256 * 1024
     end
 
-    it "refuses a PNG claiming 100000x100000 before using the memory", skip: no_peaks do
+    it "refuses a PNG claiming 100000x100000 before using the memory", :native_speed, skip: no_peaks do
       expect_refused_unread(claimed_png(100_000, 100_000), /100000x100000/)
     end
 
-    it "refuses a picture beyond 150 megapixels from its header", skip: no_peaks do
+    it "refuses a picture beyond 150 megapixels from its header", :native_speed, skip: no_peaks do
       expect_refused_unread(claimed_png(13_000, 12_000), /13000x12000/)
       expect_refused_unread(claimed_png(16_320, 12_240), /16320x12240/)
     end
 
     # 137 megapixels in three full colour planes: the decoder would hold 1.2 GB.
-    it "refuses a progressive JPEG whose decoding is estimated above 1 GB", skip: no_peaks do
+    it "refuses a progressive JPEG whose decoding is estimated above 1 GB", :native_speed, skip: no_peaks do
       header = jpeg_headers(12_500, 11_000, frame: 0xc2, spectral_end: 0) + "\xff\xd9".b
       expect_refused_unread(header, /12500x11000.*1 GB/)
     end
 
     # The decoder holds four bytes for each sample of such a picture: 1.3 GB.
-    it "refuses a JPEG of separate scans whose decoding is estimated above 1 GB", skip: no_peaks do
+    it "refuses a JPEG of separate scans whose decoding is estimated above 1 GB", :native_speed, skip: no_peaks do
       header = frame_headers(12_000, 9000, 3) + scan_header([1]) + "\xff\xd9".b
       expect_refused_unread(header, /12000x9000.*1 GB/)
     end
 
     # 144 megapixels of 16 bit RGBA are 1.1 GB once decoded.
-    it "refuses pixels that need more than the decoder may allocate", skip: no_peaks do
+    it "refuses pixels that need more than the decoder may allocate", :native_speed, skip: no_peaks do
       expect_refused_unread(claimed_png(12_000, 12_000, depth: 16, color: 6), /\A(?!accepted)/)
     end
   end
 
-  describe "cost" do
+  describe "cost", :native_speed do
     it "shrinks a 4000x3000 photo within 3 seconds" do
       bytes = photo(4000, 3000)
       started = now
@@ -745,7 +747,7 @@ RSpec.describe "Ratatui::ImageData.fit" do
     end
   end
 
-  describe "cost of large and long work" do
+  describe "cost of large and long work", :native_speed do
     it "reads a 108 megapixel phone photo in less than 1 GB", skip: no_peaks do
       message, used, = fit_in_child(jpeg(12_000, 9000) { |column, row| [column % 256, row % 256, 128] })
       expect(message).to eq("accepted 2000x1500")

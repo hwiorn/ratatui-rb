@@ -1,7 +1,100 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "rbconfig"
+require "rbs"
+require "tmpdir"
 require_relative "support/pty"
+
+# The public methods of Ratatui's modules and classes that the signatures in a
+# directory do not declare.
+module RbsCoverage
+  def self.unsigned(directory)
+    loader = RBS::EnvironmentLoader.new
+    loader.add(path: Pathname(directory))
+    env = RBS::Environment.from_loader(loader).resolve_type_names
+    builder = RBS::DefinitionBuilder.new(env: env)
+    modules(Ratatui).flat_map { |owner| missing(owner, env, builder) }.sort
+  end
+
+  def self.modules(owner)
+    nested = owner.constants.map { |name| owner.const_get(name) }.grep(Module)
+    [owner, *nested.select { |inner| inner.name&.start_with?("#{owner.name}::") }.flat_map { |inner| modules(inner) }]
+  end
+
+  def self.missing(owner, env, builder)
+    *path, name = owner.name.split("::").map(&:to_sym)
+    type = RBS::TypeName.new(name: name, namespace: RBS::Namespace.new(path: path, absolute: true))
+    return [owner.name] unless env.class_decls.key?(type)
+
+    instance = builder.build_instance(type).methods
+    singleton = builder.build_singleton(type).methods
+    owner.public_instance_methods(false).reject { |method| instance.key?(method) }
+         .map { |method| "#{owner.name}##{method}" } +
+      owner.singleton_methods(false).reject { |method| singleton.key?(method) }
+           .map { |method| "#{owner.name}.#{method}" }
+  end
+end
+
+# REQ-RTUI-8: a method without a signature, or one whose signature does not match
+# what it returns, fails.
+RSpec.describe "RBS signatures" do
+  let(:signature_file) { File.expand_path("../sig/ratatui.rbs", __dir__) }
+
+  # Yields a signature directory in which `from` reads `to`.
+  def changed_signatures(from, to)
+    text = File.read(signature_file)
+    expect(text.scan(from).size).to eq(1)
+    Dir.mktmpdir do |directory|
+      File.write(File.join(directory, "ratatui.rbs"), text.sub(from, to))
+      yield directory
+    end
+  end
+
+  # What the runtime check says about Frame#cell when its return type is wrong.
+  def wrong_return_report
+    # Terminal and Buffer have a cell method too: this is the first one in Frame.
+    frame_cell = /(^  class Frame\n.*?def cell: \(Integer x, Integer y\) -> )Cell\?/m
+    changed_signatures(frame_cell, "\\1Integer") do |directory|
+      script = <<~'RUBY'
+        require "rbs"
+        require "rbs/test"
+        require "ratatui"
+        loader = RBS::EnvironmentLoader.new
+        loader.add(path: Pathname(ARGV[0]))
+        env = RBS::Environment.from_loader(loader).resolve_type_names
+        RBS::Test::Tester.new(env: env).install!(Ratatui::Frame, sample_size: 100, unchecked_classes: [])
+        Ratatui::Terminal.test(2, 1).draw do |frame|
+          frame.cell(0, 0)
+          print "accepted"
+        rescue RBS::Test::Tester::TypeError => e
+          print e.message
+        end
+      RUBY
+      lib = File.expand_path("../lib", __dir__)
+      IO.popen([RbConfig.ruby, "-I", lib, "-e", script, directory], &:read)
+    end
+  end
+
+  it "has a signature for every public method" do
+    unsigned = RbsCoverage.unsigned(File.dirname(signature_file))
+    expect(unsigned).to be_empty, "new methods without RBS: #{unsigned.join(', ')}"
+  end
+
+  it "reports a new method whose signature is missing" do
+    changed_signatures(/^ *def set_cell_style:.*\n/, "") do |directory|
+      expect(RbsCoverage.unsigned(directory)).to include("Ratatui::Frame#set_cell_style")
+    end
+  end
+
+  it "fails on a signature with the wrong return type" do
+    expect(wrong_return_report).to include("ReturnTypeError")
+  end
+
+  it "names the method and the expected type when a signature is wrong" do
+    expect(wrong_return_report).to include("Ratatui::Frame#cell", "::Integer")
+  end
+end
 
 # RBS's runtime checker installs its hooks on Ruby's `end`, which classes defined
 # by a C extension never reach. So the class is installed by hand, in a child

@@ -11,7 +11,7 @@ case "$ABI" in
   4.1) version=4.1-rc ;;
   *) exit 2 ;;
 esac
-docker run --rm --platform "linux/$arch" -v "$PWD:/src" -w /src -e PLATFORM -e ABI \
+docker run --rm --platform "linux/$arch" -v "$PWD:/src" -w /src -e PLATFORM -e ABI -e SPEC_OPTS \
   -e CARGO_PROFILE_RELEASE_DEBUG=1 -e CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=off \
   "ruby:$version-$distro" sh -ec '
   ruby -e "abort unless RUBY_VERSION.start_with?(ENV.fetch(:ABI.to_s) + %q[.])"

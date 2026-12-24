@@ -747,6 +747,8 @@ module Ratatui
 
     def self.new: (String data, String mime_type, Integer width, Integer height, Integer original_width, Integer original_height, bool resized) -> instance
 
+    def self.[]: (String data, String mime_type, Integer width, Integer height, Integer original_width, Integer original_height, bool resized) -> instance
+
     attr_reader data: String
     attr_reader mime_type: String
     attr_reader width: Integer
