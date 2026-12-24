@@ -283,7 +283,13 @@ module Ratatui
     def disable_bracketed_paste: () -> void
     # Ask for the extended key protocol, so that modified keys and releases are
     # reported. false if the terminal does not support it, and for a test terminal.
-    # Waits up to 2 seconds for a terminal that never answers the support query.
+    # Waits up to 2 seconds for a terminal that never answers the support query,
+    # with other threads running. An interrupt during the query takes effect when
+    # it ends, and keys typed meanwhile arrive afterwards. Closing the terminal
+    # during the query leaves the terminal's answer to whatever reads next.
+    # Known limitation: a terminal that answers only the flags part of the query,
+    # never the device attributes, hangs this call; Events then gets no input in
+    # any thread and the process cannot exit.
     def enable_keyboard_enhancement: () -> bool
     def disable_keyboard_enhancement: () -> void
     # Also turns off the modes enabled above.
@@ -292,9 +298,22 @@ module Ratatui
   end
 
   # Terminal input events from crossterm, as plain Hashes.
+  #
+  # Input comes from the controlling terminal, through a descriptor of its own:
+  # $stdin and the terminal settings stay as they are. poll and read let other
+  # threads run while they wait, also half-way through a paste or escape
+  # sequence, and Thread#raise, Thread#kill, Timeout and signals end a wait within
+  # about 50 ms. Without a controlling terminal (after setsid, in some
+  # containers), or with another terminal on $stdin than the controlling one, the
+  # terminal on $stdin is read directly and a half-received sequence can outlast a
+  # timeout. The same holds if the reader's descriptor cannot be told apart at
+  # first use (no /dev/fd, or another thread opening the terminal at that
+  # instant). A child forked while a thread waits gets no input: its
+  # poll answers false, its read only waits.
   module Events
     # True if an event is available within the timeout (milliseconds). An idle
-    # poll(0) may wait up to 1 ms.
+    # poll(0) may wait up to 1 ms. While another thread waits, the answer may be
+    # false for input that thread is about to take.
     def self.poll: (Integer timeout_ms) -> bool
     # Block for the next event, returned as a Hash keyed by Symbols, e.g.
     # `{ type: :key, key: "q", modifiers: [:ctrl], kind: :press }`.

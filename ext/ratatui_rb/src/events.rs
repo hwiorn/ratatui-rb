@@ -2,11 +2,15 @@
 //!
 //! `Ratatui::Events.poll(timeout_ms)` reports whether an event is waiting;
 //! `Ratatui::Events.read` blocks for the next one and returns a Hash such as
-//! `{ type: :key, key: "q", modifiers: [:ctrl], kind: :press }`.
+//! `{ type: :key, key: "q", modifiers: [:ctrl], kind: :press }`. Both wait with
+//! the GVL released.
 
-use std::time::Duration;
+use std::ffi::c_void;
+use std::panic::{self, AssertUnwindSafe};
+use std::thread;
+use std::time::{Duration, Instant};
 
-use std::io::stdout;
+use std::io::{self, stdout};
 
 use magnus::{function, prelude::*, Error, IntoValue, RArray, RHash, RModule, Ruby, Value};
 use ratatui::crossterm::event::{
@@ -135,19 +139,96 @@ fn event_to_hash(ruby: &Ruby, event: Event) -> Result<RHash, Error> {
     Ok(hash)
 }
 
+/// Longest stretch a wait stays outside the GVL before it looks for interrupts.
+const WAIT_SLICE: Duration = Duration::from_millis(50);
 /// crossterm's `use-dev-tty` source returns from a zero wait before it looks at
-/// any input, so `poll(0)` waits this long instead.
-const ZERO_TIMEOUT_MS: u64 = 1;
+/// any input, so no wait is shorter than this.
+const SHORTEST_WAIT: Duration = Duration::from_millis(1);
+
+fn runtime_error(ruby: &Ruby, error: io::Error) -> Error {
+    Error::new(ruby.exception_runtime_error(), error.to_string())
+}
+
+/// Runs `work` with the GVL released. `None` means an interrupt was already
+/// pending and `work` did not run. `Send` keeps Ruby values out of `work`.
+pub(crate) fn without_gvl<F, T>(work: F) -> Option<T>
+where
+    F: FnOnce() -> T + Send,
+{
+    struct Call<F, T> {
+        work: Option<F>,
+        result: Option<thread::Result<T>>,
+    }
+
+    unsafe extern "C" fn run<F: FnOnce() -> T, T>(call: *mut c_void) -> *mut c_void {
+        // SAFETY: `call` is the `Call<F, T>` that `without_gvl` passes together
+        // with this instantiation of `run`. It lives on that caller's stack until
+        // the call returns, and the caller does not touch it in the meantime.
+        let call = unsafe { &mut *call.cast::<Call<F, T>>() };
+        if let Some(work) = call.work.take() {
+            // A panic must not unwind into Ruby's C frames.
+            call.result = Some(panic::catch_unwind(AssertUnwindSafe(work)));
+        }
+        std::ptr::null_mut()
+    }
+
+    let mut call = Call { work: Some(work), result: None };
+    // SAFETY: this thread holds the GVL, as the function requires, and `run`
+    // matches the pointer passed with it. `run` calls no Ruby API. The `gvl2`
+    // form returns here even when interrupted, so no Ruby exception jumps over
+    // this frame.
+    //
+    // There is no unblock function, so an interrupt waits until `work` returns: a
+    // wait slice within `WAIT_SLICE`, the keyboard query within crossterm's 2 s,
+    // or never on a terminal that answers only the flags part of it.
+    unsafe {
+        rb_sys::rb_thread_call_without_gvl2(
+            Some(run::<F, T>),
+            std::ptr::from_mut(&mut call).cast(),
+            None,
+            std::ptr::null_mut(),
+        );
+    }
+    match call.result? {
+        Ok(value) => Some(value),
+        Err(payload) => panic::resume_unwind(payload),
+    }
+}
+
+/// Waits without the GVL until crossterm has an event queued or `deadline`
+/// passes. Nothing is taken from the queue here: events are read only with the
+/// GVL held, so no other Ruby thread can take one between the check and the read.
+fn wait(ruby: &Ruby, deadline: Option<Instant>) -> Result<bool, Error> {
+    loop {
+        let slice = deadline.map_or(WAIT_SLICE, |end| {
+            end.saturating_duration_since(Instant::now()).clamp(SHORTEST_WAIT, WAIT_SLICE)
+        });
+        let waited = without_gvl(move || event::poll(slice));
+        match waited {
+            Some(Ok(true)) => return Ok(true),
+            Some(Ok(false)) if deadline.is_some_and(|end| Instant::now() >= end) => return Ok(false),
+            Some(Err(error)) => return Err(runtime_error(ruby, error)),
+            Some(Ok(false)) | None => ruby.thread_check_ints()?,
+        }
+    }
+}
 
 fn poll(ruby: &Ruby, timeout_ms: u64) -> Result<bool, Error> {
-    event::poll(Duration::from_millis(timeout_ms.max(ZERO_TIMEOUT_MS)))
-        .map_err(|error| Error::new(ruby.exception_runtime_error(), error.to_string()))
+    crate::input_reader::prepare().map_err(|error| runtime_error(ruby, error))?;
+    // No deadline for a timeout past what the clock can hold.
+    wait(ruby, Instant::now().checked_add(Duration::from_millis(timeout_ms)))
 }
 
 fn read(ruby: &Ruby) -> Result<RHash, Error> {
-    let event =
-        event::read().map_err(|error| Error::new(ruby.exception_runtime_error(), error.to_string()))?;
-    event_to_hash(ruby, event)
+    crate::input_reader::prepare().map_err(|error| runtime_error(ruby, error))?;
+    loop {
+        // A zero wait looks only at the queue and reads nothing from the terminal.
+        if event::poll(Duration::ZERO).map_err(|error| runtime_error(ruby, error))? {
+            let event = event::read().map_err(|error| runtime_error(ruby, error))?;
+            return event_to_hash(ruby, event);
+        }
+        wait(ruby, None)?;
+    }
 }
 
 fn enable_mouse(ruby: &Ruby) -> Result<(), Error> {

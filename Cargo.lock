@@ -1186,6 +1186,7 @@ name = "ratatui_rb"
 version = "0.3.0"
 dependencies = [
  "crossterm",
+ "libc",
  "magnus",
  "palette",
  "ratatui",
