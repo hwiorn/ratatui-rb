@@ -406,9 +406,9 @@
             "kind": "test",
             "ref": "spec/frame_buffer_spec.rb",
             "cases": [
-              "영역 밖 좌표",
-              "폭이 두 칸인 한글의 뒤 칸",
-              "0,0 좌표"
+              "영역 밖 좌표 -> reads nil and refuses to write outside the area",
+              "폭이 두 칸인 한글의 뒤 칸 -> restyles the whole wide character from its second half",
+              "0,0 좌표 -> reads and restyles the cell at 0,0"
             ]
           }
         },
@@ -418,7 +418,7 @@
             "kind": "test",
             "ref": "spec/frame_buffer_spec.rb",
             "cases": [
-              "draw 블록이 끝난 뒤 frame을 사용하면 RuntimeError"
+              "draw 블록이 끝난 뒤 frame을 사용하면 RuntimeError -> raises RuntimeError for a frame used after its draw block"
             ]
           }
         },
@@ -718,6 +718,12 @@
       "approval": "SPECCHG-20261224-TEST-NAMES",
       "ids": [
         "REQ-RTUI-5"
+      ]
+    },
+    {
+      "approval": "SPECCHG-20261224-TEST-NAMES",
+      "ids": [
+        "REQ-RTUI-6"
       ]
     }
   ]
