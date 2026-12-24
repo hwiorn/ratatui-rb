@@ -551,8 +551,8 @@
             "kind": "test",
             "ref": "spec/rbs_runtime_spec.rb",
             "cases": [
-              "새 메서드의 서명이 빠짐",
-              "반환 타입이 틀린 서명"
+              "새 메서드의 서명이 빠짐 -> reports a new method whose signature is missing",
+              "반환 타입이 틀린 서명 -> fails on a signature with the wrong return type"
             ]
           }
         },
@@ -730,6 +730,12 @@
       "approval": "SPECCHG-20261224-TEST-NAMES",
       "ids": [
         "REQ-RTUI-9"
+      ]
+    },
+    {
+      "approval": "SPECCHG-20261224-TEST-NAMES",
+      "ids": [
+        "REQ-RTUI-8"
       ]
     }
   ]
