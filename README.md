@@ -20,12 +20,12 @@ From a checkout:
 
 ```sh
 gem build ratatui-rb.gemspec --strict
-gem install ./ratatui-rb-0.4.0.gem
+gem install ./ratatui-rb-0.4.1.gem
 ruby -rratatui -e 'puts Ratatui.native_version'
 ```
 
 For the published gem, use `gem install ratatui-rb` or add
-`gem "ratatui-rb", "~> 0.4.0"` to your Gemfile and run `bundle install`.
+`gem "ratatui-rb", "~> 0.4.1"` to your Gemfile and run `bundle install`.
 
 ## Your first screen
 
@@ -196,12 +196,16 @@ and over a slow link a report that arrives in two parts more than 10 ms apart
 can cost typed keys, up to the next `m` or `M`, after a reopen in the same
 process.
 
-### Colour scheme
+### Colour scheme (0.4.1)
 
 With mode 2031 set (`$stdout.write("\e[?2031h")`), a terminal that knows it says
 when its colour scheme changes, and `Events.read` returns
 `{ type: :color_scheme_changed, scheme: :dark }` or `scheme: :light`. See
 [event handling](docs/concepts/event-handling.md#colour-scheme). Not on Windows.
+
+Before 0.4.1 such a report, or another `ESC [ ?` answer of the terminal that the
+input reader did not know, swallowed the keys typed after it, Ctrl+C included.
+The gem is built with the patched crossterm in `crates/crossterm`.
 
 ### Synchronized drawing
 
