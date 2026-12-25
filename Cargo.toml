@@ -1,3 +1,9 @@
 [workspace]
 members = ["ext/ratatui_rb"]
+exclude = ["crates/crossterm"]
 resolver = "2"
+
+# crossterm 0.29.0 with a fix that no published release has yet:
+# crates/crossterm/PATCHED.md.
+[patch.crates-io]
+crossterm = { path = "crates/crossterm" }

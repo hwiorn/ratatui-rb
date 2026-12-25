@@ -343,8 +343,12 @@ module Ratatui
     # A bracketed paste arrives whole, as one event. The terminal must strip the
     # end marker (ESC[201~) from pasted text: left in, it ends the paste there.
     type paste_event = { type: :paste, text: String }
-    type event = key_event | mouse_event | paste_event | { type: :resize, width: Integer, height: Integer }
-               | { type: :focus_gained | :focus_lost }
+    # The terminal's colour scheme, as its report `CSI ? 997 ; Ps n` says it:
+    # after a change while the program has set mode 2031 (`"\e[?2031h"`, reset
+    # with `"\e[?2031l"`), or as the answer to `"\e[?996n"`. Not on Windows.
+    type color_scheme_event = { type: :color_scheme_changed, scheme: :dark | :light }
+    type event = key_event | mouse_event | paste_event | color_scheme_event
+               | { type: :resize, width: Integer, height: Integer } | { type: :focus_gained | :focus_lost }
     def self.read: () -> event
     # Enable/disable mouse capture so `read` yields `type: :mouse` events.
     def self.enable_mouse: () -> void

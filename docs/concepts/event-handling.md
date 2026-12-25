@@ -230,6 +230,36 @@ The older `Ratatui::Events.enable_mouse` and `disable_mouse` still work. `close`
 knows nothing of them, so a program that uses them must call `disable_mouse`
 itself.
 
+### Colour scheme
+
+A terminal that knows mode 2031 can say when its colour scheme changes. Set the
+mode to be told, and reset it before the program ends:
+
+```ruby
+$stdout.write("\e[?2031h") # tell me about changes
+$stdout.write("\e[?996n")  # and what the scheme is now
+$stdout.flush
+
+loop do
+  case Ratatui::Events.read
+  in { type: :color_scheme_changed, scheme: } then apply_theme(scheme) # :dark or :light
+  in { type: :key, key: "q" } then break
+  else # other events
+  end
+end
+
+$stdout.write("\e[?2031l")
+$stdout.flush
+```
+
+`Terminal#close` does not reset the mode. A terminal that does not know these
+sequences sends nothing. Windows sends no such event.
+
+Other private sequences from the terminal (`ESC [ ?` or `ESC [ >` up to the
+final byte) that have no event are dropped. OSC, DCS and APC answers, such as
+the reply to a background colour query (`ESC ] 11 ; ? BEL`), are not parsed: they
+arrive as key events, starting with a key held with Alt.
+
 ## Handling multiple event sources
 
 `Events.poll` and `Events.read` release Ruby's global lock while they wait, so

@@ -21,11 +21,14 @@ Gem::Specification.new do |spec|
   spec.required_ruby_version = ">= 3.1"
 
   # The packaged gem must carry everything cargo needs to compile on install:
-  # the extension crate (ext/) AND the workspace manifest + lockfile at the gem
-  # root, so the crate resolves as a workspace member with pinned dependencies.
+  # the extension crate (ext/), the patched crate the workspace puts in place of
+  # crossterm (crates/) AND the workspace manifest + lockfile at the gem root, so
+  # the crate resolves as a workspace member with pinned dependencies.
   spec.files = Dir[
     "lib/**/*.rb",
     "ext/**/*.{rs,toml,rb}",
+    "crates/crossterm/{Cargo.toml,LICENSE,RATATUI_RB.md,ratatui-rb.patch}",
+    "crates/crossterm/src/**/*.rs",
     "Cargo.toml",
     "Cargo.lock",
     "sig/**/*.rbs",

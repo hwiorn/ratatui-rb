@@ -141,7 +141,18 @@ RSpec.describe "RBS runtime check", skip: (Gem.win_platform? && "needs a Unix PT
   end
 
   it "accepts the paste event Events.read returns" do
-    checked = pty_eval(<<~RUBY, input: "\e[200~text\e[201~")
+    checked = read_checked("\e[200~text\e[201~")
+    expect(checked).to eq(unhooked: false, event: { type: :paste, text: "text" })
+  end
+
+  it "accepts the colour scheme event Events.read returns" do
+    checked = read_checked("\e[?997;2n")
+    expect(checked).to eq(unhooked: false, event: { type: :color_scheme_changed, scheme: :light })
+  end
+
+  # The event Events.read returns for `input`, with the check on the module.
+  def read_checked(input)
+    pty_eval(<<~RUBY, input: input)
       require "rbs"
       require "rbs/test"
       loader = RBS::EnvironmentLoader.new
@@ -157,7 +168,6 @@ RSpec.describe "RBS runtime check", skip: (Gem.win_platform? && "needs a Unix PT
       terminal.close
       { unhooked: Ratatui::Events.method(:read).source_location.nil?, event: event }
     RUBY
-    expect(checked).to eq(unhooked: false, event: { type: :paste, text: "text" })
   end
 
   it "accepts the frame cell methods and rejects a style that is not one" do

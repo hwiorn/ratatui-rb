@@ -99,6 +99,19 @@ RSpec.describe "Source gem release" do
     expect(steps.filter_map { |step| step["run"] }).to include("script/check-types")
   end
 
+  it "packages the patched crate that the workspace builds with" do
+    spec = Gem::Specification.load("ratatui-rb.gemspec")
+    sources = Dir["crates/crossterm/src/**/*.rs"]
+    expect(sources).not_to be_empty
+    notes = ["crates/crossterm/RATATUI_RB.md", "crates/crossterm/ratatui-rb.patch"]
+    expect(spec.files).to include("crates/crossterm/Cargo.toml", "crates/crossterm/LICENSE", *notes, *sources)
+  end
+
+  it "compares the patched crate with the published one in CI" do
+    steps = YAML.load_file(".github/workflows/ci.yml").fetch("jobs").fetch("test").fetch("steps")
+    expect(steps.filter_map { |step| step["run"] }).to include("ruby script/check_crossterm.rb")
+  end
+
   it "links the packaged documentation and includes native build inputs" do
     spec = Gem::Specification.load("ratatui-rb.gemspec")
     expect(spec.metadata["documentation_uri"]).to eq("#{spec.homepage}/tree/main/docs")

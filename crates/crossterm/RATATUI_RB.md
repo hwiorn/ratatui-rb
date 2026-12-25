@@ -1,0 +1,45 @@
+# crossterm 0.29.0, patched for ratatui-rb
+
+This folder is the published crossterm 0.29.0 (`Cargo.toml`, `LICENSE` and
+`src/`), with the changes in `ratatui-rb.patch` and no others. The root
+`Cargo.toml` puts it in place of the published crate. crossterm is under the MIT
+License (`LICENSE`).
+
+## Why
+
+A terminal report such as `ESC [ ? 997 ; 1 n` (the colour scheme changed) made
+the published parser wait for a final `u` or `c`, and every key typed meanwhile
+was lost, Ctrl+C included. Upstream has fixed the loss
+(https://github.com/crossterm-rs/crossterm/pull/1106) and proposed the event
+(https://github.com/crossterm-rs/crossterm/pull/1052); neither is in a published
+release.
+
+## What changed
+
+- `ESC [ ? 997 ; 1 n` and `; 2 n` give the new `Event::ColorSchemeChanged` with a
+  new `ColorScheme` (`Dark` or `Light`).
+- Every other `ESC [ ?` sequence without a parser ends at its final byte
+  (0x40 to 0x7E) and is dropped. So does `ESC [ ? u`, which has no flags.
+- `ESC [ >` sequences end at their final byte and are dropped. Before, the parser
+  gave up at `>` and read the rest as typed keys.
+- A byte that no such sequence can hold (outside 0x20 to 0x7E), such as Ctrl+C,
+  ends it and is read as input of its own.
+
+Unchanged: OSC, DCS and APC sequences arrive as key events.
+
+## Check
+
+    ruby script/check_crossterm.rb
+
+It takes the published crate from cargo's cache or crates.io, checks it against
+the checksum `Cargo.lock` held, and compares the difference with
+`ratatui-rb.patch`.
+
+## Dropping it
+
+When a crossterm release that `ratatui-crossterm` accepts ends unknown private
+sequences and reports the colour scheme: delete this folder, the `[patch]` and
+`exclude` lines in the root `Cargo.toml`, `script/check_crossterm.rb` with its CI
+step, and the `crates` lines in the gemspec; run `cargo update -p crossterm`; and
+match the event's names in `ext/ratatui_rb/src/events.rs`.
+`spec/terminal_reports_spec.rb` says what must still hold.

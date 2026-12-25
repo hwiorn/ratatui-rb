@@ -33,4 +33,7 @@ jobs:
       # The signatures against what the built extension takes and returns.
       - if: runner.os == 'Linux'
         run: script/check-types
+      # crates/crossterm against the published crate and its recorded changes.
+      - if: runner.os == 'Linux'
+        run: ruby script/check_crossterm.rb
       - run: gem build ratatui-rb.gemspec --strict

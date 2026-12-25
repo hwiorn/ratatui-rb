@@ -14,8 +14,8 @@ use std::io::{self, stdout};
 
 use magnus::{function, prelude::*, Error, IntoValue, RArray, RHash, RModule, Ruby, Value};
 use ratatui::crossterm::event::{
-    self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
-    MouseButton, MouseEventKind,
+    self, ColorScheme, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind,
+    KeyModifiers, MouseButton, MouseEventKind,
 };
 use ratatui::crossterm::execute;
 
@@ -134,6 +134,14 @@ fn event_to_hash(ruby: &Ruby, event: Event) -> Result<RHash, Error> {
         Event::Paste(text) => {
             hash.aset(type_key, ruby.to_symbol("paste"))?;
             hash.aset(ruby.to_symbol("text"), text)?;
+        }
+        Event::ColorSchemeChanged(scheme) => {
+            let name = match scheme {
+                ColorScheme::Dark => "dark",
+                ColorScheme::Light => "light",
+            };
+            hash.aset(type_key, ruby.to_symbol("color_scheme_changed"))?;
+            hash.aset(ruby.to_symbol("scheme"), ruby.to_symbol(name))?;
         }
     }
     Ok(hash)

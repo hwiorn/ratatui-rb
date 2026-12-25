@@ -1,0 +1,2 @@
+# Byte for byte as published, on Windows too (script/check_crossterm.rb).
+crates/** -text

@@ -196,6 +196,13 @@ and over a slow link a report that arrives in two parts more than 10 ms apart
 can cost typed keys, up to the next `m` or `M`, after a reopen in the same
 process.
 
+### Colour scheme
+
+With mode 2031 set (`$stdout.write("\e[?2031h")`), a terminal that knows it says
+when its colour scheme changes, and `Events.read` returns
+`{ type: :color_scheme_changed, scheme: :dark }` or `scheme: :light`. See
+[event handling](docs/concepts/event-handling.md#colour-scheme). Not on Windows.
+
 ### Synchronized drawing
 
 ```ruby

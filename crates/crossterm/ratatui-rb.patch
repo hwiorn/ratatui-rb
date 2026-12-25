@@ -1,0 +1,145 @@
+diff --git a/src/event/source/unix/mio.rs b/src/event/source/unix/mio.rs
+index 1c6f9437b3c99707013cd00193c35fdb189d0987..728b6c4f09389fa5547612709b52dcca8621dc0f 100644
+--- a/src/event/source/unix/mio.rs
++++ b/src/event/source/unix/mio.rs
+@@ -6,7 +6,10 @@ use signal_hook_mio::v1_0::Signals;
+ #[cfg(feature = "event-stream")]
+ use crate::event::sys::Waker;
+ use crate::event::{
+-    source::EventSource, sys::unix::parse::parse_event, timeout::PollTimeout, Event, InternalEvent,
++    source::EventSource,
++    sys::unix::parse::{cuts_off_report, parse_event},
++    timeout::PollTimeout,
++    Event, InternalEvent,
+ };
+ use crate::terminal::sys::file_descriptor::{tty_fd, FileDesc};
+ 
+@@ -199,6 +202,9 @@ impl Parser {
+         for (idx, byte) in buffer.iter().enumerate() {
+             let more = idx + 1 < buffer.len() || more;
+ 
++            if cuts_off_report(&self.buffer, *byte) {
++                self.buffer.clear();
++            }
+             self.buffer.push(*byte);
+ 
+             match parse_event(&self.buffer, more) {
+diff --git a/src/event/source/unix/tty.rs b/src/event/source/unix/tty.rs
+index 893dcd034c400b7c0739731b74dd170508eb0261..bd8b51ef519d5735414228c08cb055b277edac0a 100644
+--- a/src/event/source/unix/tty.rs
++++ b/src/event/source/unix/tty.rs
+@@ -13,7 +13,11 @@ use filedescriptor::{poll, pollfd, POLLIN};
+ 
+ #[cfg(feature = "event-stream")]
+ use crate::event::sys::Waker;
+-use crate::event::{source::EventSource, sys::unix::parse::parse_event, InternalEvent};
++use crate::event::{
++    source::EventSource,
++    sys::unix::parse::{cuts_off_report, parse_event},
++    InternalEvent,
++};
+ use crate::terminal::sys::file_descriptor::{tty_fd, FileDesc};
+ 
+ /// Holds a prototypical Waker and a receiver we can wait on when doing select().
+@@ -248,6 +252,9 @@ impl Parser {
+         for (idx, byte) in buffer.iter().enumerate() {
+             let more = idx + 1 < buffer.len() || more;
+ 
++            if cuts_off_report(&self.buffer, *byte) {
++                self.buffer.clear();
++            }
+             self.buffer.push(*byte);
+ 
+             match parse_event(&self.buffer, more) {
+diff --git a/src/event/sys/unix/parse.rs b/src/event/sys/unix/parse.rs
+index afcca2da8ec08289d30d0c3997bf4e1d055b6520..e08aeb257081e1b274a86be289d727041399340a 100644
+--- a/src/event/sys/unix/parse.rs
++++ b/src/event/sys/unix/parse.rs
+@@ -1,8 +1,9 @@
+ use std::io;
+ 
+ use crate::event::{
+-    Event, KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers, KeyboardEnhancementFlags,
+-    MediaKeyCode, ModifierKeyCode, MouseButton, MouseEvent, MouseEventKind,
++    ColorScheme, Event, KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers,
++    KeyboardEnhancementFlags, MediaKeyCode, ModifierKeyCode, MouseButton, MouseEvent,
++    MouseEventKind,
+ };
+ 
+ use super::super::super::InternalEvent;
+@@ -180,6 +181,15 @@ pub(crate) fn parse_csi(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
+         b'?' => match buffer[buffer.len() - 1] {
+             b'u' => return parse_csi_keyboard_enhancement_flags(buffer),
+             b'c' => return parse_csi_primary_device_attributes(buffer),
++            b'n' => return parse_csi_color_scheme(buffer),
++            // A final byte with no parser still ends the sequence. Waiting for
++            // more would swallow the input that follows.
++            0x40..=0x7E => return Err(could_not_parse_event_error()),
++            _ => None,
++        },
++        // Such as the secondary device attributes, ESC [ > ... c: no event.
++        b'>' => match buffer[buffer.len() - 1] {
++            0x40..=0x7E => return Err(could_not_parse_event_error()),
+             _ => None,
+         },
+         b'0'..=b'9' => {
+@@ -261,8 +271,9 @@ fn parse_csi_keyboard_enhancement_flags(buffer: &[u8]) -> io::Result<Option<Inte
+     assert!(buffer.starts_with(b"\x1B[?")); // ESC [ ?
+     assert!(buffer.ends_with(b"u"));
+ 
++    // The final byte is here, so a shorter sequence will not become longer.
+     if buffer.len() < 5 {
+-        return Ok(None);
++        return Err(could_not_parse_event_error());
+     }
+ 
+     let bits = buffer[3];
+@@ -300,6 +311,25 @@ fn parse_csi_primary_device_attributes(buffer: &[u8]) -> io::Result<Option<Inter
+     Ok(Some(InternalEvent::PrimaryDeviceAttributes))
+ }
+ 
++fn parse_csi_color_scheme(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
++    // ESC [ ? 997 ; Ps n, where Ps is 1 for dark and 2 for light.
++    let scheme = match buffer {
++        b"\x1B[?997;1n" => ColorScheme::Dark,
++        b"\x1B[?997;2n" => ColorScheme::Light,
++        _ => return Err(could_not_parse_event_error()),
++    };
++
++    Ok(Some(InternalEvent::Event(Event::ColorSchemeChanged(scheme))))
++}
++
++/// Whether `byte` cannot belong to the report in `buffer`, `ESC [ ?` or
++/// `ESC [ >` and what has followed. The report is then cut off, and `byte` is
++/// input of its own, such as a typed Ctrl+C.
++pub(crate) fn cuts_off_report(buffer: &[u8], byte: u8) -> bool {
++    (buffer.starts_with(b"\x1B[?") || buffer.starts_with(b"\x1B[>"))
++        && !(0x20..=0x7E).contains(&byte)
++}
++
+ fn parse_modifiers(mask: u8) -> KeyModifiers {
+     let modifier_mask = mask.saturating_sub(1);
+     let mut modifiers = KeyModifiers::empty();
+diff --git a/src/event.rs b/src/event.rs
+index 23fa546d738ffd452dbbff6b4e226e57b64938b8..63b592ab96ae2c95f1026f13bedb728e598991d7 100644
+--- a/src/event.rs
++++ b/src/event.rs
+@@ -563,6 +563,18 @@ pub enum Event {
+     /// An resize event with new dimensions after resize (columns, rows).
+     /// **Note** that resize events can occur in batches.
+     Resize(u16, u16),
++    /// The terminal reported its colour scheme (`CSI ? 997 ; Ps n`): after a
++    /// change while mode 2031 is set, or as the answer to `CSI ? 996 n`.
++    /// Only emitted on Unix.
++    ColorSchemeChanged(ColorScheme),
++}
++
++/// The colour scheme a terminal reports.
++#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
++#[derive(Debug, PartialOrd, PartialEq, Eq, Clone, Copy, Hash)]
++pub enum ColorScheme {
++    Dark,
++    Light,
+ }
+ 
+ impl Event {
