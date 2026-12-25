@@ -687,12 +687,99 @@
           }
         }
       ]
+    },
+    {
+      "id": "REQ-RTUI-10",
+      "title": "마우스 입력을 켜고 닫을 때 되돌린다",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/interviews/2026-12-24-tlruby-design.md#마우스와 복사 버튼",
+      "observation": {
+        "given": "터미널이 열려 있다",
+        "when": "terminal.enable_mouse(motion: :drag)를 부르고 나중에 close한다",
+        "then": "누르기, 끌기, 휠이 이벤트로 들어오고 닫으면 마우스 모드가 꺼지며 늦게 온 신호가 셸에 찍히지 않는다"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_mouse_spec.rb",
+            "cases": [
+              "motion: :drag",
+              "motion: :all",
+              "잘못된 motion 값"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_mouse_spec.rb",
+            "cases": [
+              "켠 채로 다시 켬",
+              "motion을 바꿈",
+              "켜지 않고 close",
+              "닫은 뒤 다시 엶",
+              "예외로 끝난 프로그램"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_mouse_spec.rb",
+            "cases": [
+              "모드를 켜는 쓰기가 실패하면 되돌림",
+              "터미널이 확인 질문에 답하지 않으면 1초 안에 닫힘"
+            ]
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_mouse_spec.rb",
+            "cases": [
+              "닫는 중에 도착한 마우스 신호를 버림"
+            ]
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "모드를 바꿀 때 한 번 쓰는 작은 작업이라 규모에 따른 비용이 없다"
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_mouse_spec.rb",
+            "cases": [
+              "실패하면 이유가 든 예외"
+            ]
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_mouse_spec.rb",
+            "depth": "entrypoint"
+          }
+        }
+      ]
     }
   ],
   "contracts": [
     "docs/requirements/2026-12-24-ratatui-rb-stage0.allium",
     "docs/requirements/2026-12-24-ratatui-rb-stage0-types.allium",
-    "docs/requirements/2026-12-25-ratatui-rb-image.allium"
+    "docs/requirements/2026-12-25-ratatui-rb-image.allium",
+    "docs/requirements/2026-12-25-ratatui-rb-mouse.allium"
   ],
   "approvals": [
     {
