@@ -8,8 +8,11 @@
 
 use std::cell::{Cell, RefCell};
 use std::io::{self, stdout, ErrorKind, Stdout, Write};
+use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+#[cfg(unix)]
+use std::time::{Duration, Instant};
 
 use magnus::{
     function,
@@ -18,13 +21,19 @@ use magnus::{
     prelude::*,
     scan_args::{get_kwargs, scan_args},
     value::Opaque,
-    DataTypeFunctions, Error, RHash, RModule, Ruby, TypedData, Value,
+    DataTypeFunctions, Error, RHash, RModule, Ruby, Symbol, TypedData, Value,
 };
 use ratatui::backend::{Backend, CrosstermBackend, TestBackend};
 use ratatui::crossterm::event::{
     DisableBracketedPaste, EnableBracketedPaste, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
     PushKeyboardEnhancementFlags,
 };
+#[cfg(windows)]
+use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+#[cfg(not(windows))]
+use ratatui::crossterm::style::Print;
+#[cfg(unix)]
+use ratatui::crossterm::{event, terminal::is_raw_mode_enabled};
 use ratatui::crossterm::terminal::{
     supports_keyboard_enhancement, BeginSynchronizedUpdate, EndSynchronizedUpdate,
 };
@@ -35,8 +44,45 @@ use ratatui::{Frame, Terminal};
 use crate::buffer::{RBuffer, RCell};
 use crate::events::without_gvl;
 use crate::geometry::{RRect, RSize};
+#[cfg(unix)]
+use crate::input_reader::{reads_without_blocking, Answer};
 use crate::style::style_from_value;
 use crate::widgets;
+
+/// The process of each close now under way. A close can release the GVL, and a
+/// terminal opened meanwhile would lose the alternate screen and raw mode to it.
+/// A forked child inherits the entries, which name its parent. Locked only with
+/// the GVL held, so a fork never copies it locked.
+static CLOSES: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+fn closes() -> MutexGuard<'static, Vec<u32>> {
+    CLOSES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Marks a close of this process as under way until it is dropped.
+struct Closing;
+
+impl Closing {
+    const MESSAGE: &'static str = "Terminal is closing";
+
+    fn begin() -> Self {
+        closes().push(process::id());
+        Closing
+    }
+
+    fn under_way() -> bool {
+        closes().contains(&process::id())
+    }
+}
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        let mut closes = closes();
+        if let Some(at) = closes.iter().position(|&pid| pid == process::id()) {
+            closes.swap_remove(at);
+        }
+    }
+}
 
 #[derive(TypedData)]
 #[magnus(class = "Ratatui::Frame", free_immediately, size, mark)]
@@ -174,9 +220,15 @@ enum TerminalKind {
 pub struct RTerminal {
     inner: RefCell<TerminalKind>,
     closed: Cell<bool>,
+    /// Set while `restore` holds the terminal, which it can do without the GVL.
+    closing: Cell<bool>,
+    /// The process that opened the screen, `None` for a test terminal. A forked
+    /// child leaves the screen alone.
+    owner: Option<u32>,
     generation: Arc<AtomicU64>,
     bracketed_paste: Cell<bool>,
     keyboard_enhancement: Cell<bool>,
+    mouse: Cell<Option<Motion>>,
 }
 
 /// Switches a terminal mode: queues `command` unless `mode` already is `on`, then
@@ -193,6 +245,153 @@ fn switch_mode(mode: &Cell<bool>, on: bool, command: impl Command) -> io::Result
         mode.set(on);
     }
     out.flush()
+}
+
+/// Which mouse movements are reported.
+#[derive(Clone, Copy, PartialEq)]
+enum Motion {
+    /// While a button is held, besides presses, releases and the wheel.
+    Drag,
+    /// Without a button as well.
+    All,
+}
+
+#[cfg(not(windows))]
+impl Motion {
+    /// SGR coordinates (1006) over press and release (1000), drag (1002) and, for
+    /// all movement, 1003.
+    fn on(self) -> impl Command {
+        Print(match self {
+            Self::Drag => "\x1b[?1000h\x1b[?1002h\x1b[?1006h",
+            Self::All => "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h",
+        })
+    }
+
+    fn off(self) -> impl Command {
+        Print(match self {
+            Self::Drag => "\x1b[?1006l\x1b[?1002l\x1b[?1000l",
+            Self::All => "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l",
+        })
+    }
+}
+
+/// The console reports the mouse itself there, all movement either way.
+#[cfg(windows)]
+impl Motion {
+    fn on(self) -> impl Command {
+        EnableMouseCapture
+    }
+
+    fn off(self) -> impl Command {
+        DisableMouseCapture
+    }
+}
+
+/// As `switch_mode`, for the mouse. xterm keeps one tracking mode, which resetting
+/// any of these ends, so the old motion goes off before the new one goes on.
+fn switch_mouse(mode: &Cell<Option<Motion>>, wanted: Option<Motion>) -> io::Result<()> {
+    let mut out = stdout();
+    out.flush()?;
+    let current = mode.get();
+    if current != wanted {
+        if let Some(motion) = current {
+            queue!(out, motion.off())?;
+        }
+        if let Some(motion) = wanted {
+            queue!(out, motion.on())?;
+        }
+        mode.set(wanted);
+    }
+    out.flush()
+}
+
+/// Reads `enable_mouse`'s only argument, the keyword `motion:`.
+fn motion_option(ruby: &Ruby, args: &[Value]) -> Result<Motion, Error> {
+    let keywords = scan_args::<(), (), (), (), RHash, ()>(args)?.keywords;
+    let options = get_kwargs::<_, (), (Option<Value>,), ()>(keywords, &[], &["motion"])?;
+    let Some(value) = options.optional.0 else {
+        return Ok(Motion::Drag);
+    };
+    match Symbol::from_value(value).map(|symbol| symbol.name()).transpose()?.as_deref() {
+        Some("drag") => Ok(Motion::Drag),
+        Some("all") => Ok(Motion::All),
+        _ => Err(Error::new(
+            ruby.exception_arg_error(),
+            format!("motion must be :drag or :all, not {}", value.inspect()),
+        )),
+    }
+}
+
+/// How long `close` waits for the terminal to answer after turning the mouse off.
+#[cfg(unix)]
+const ANSWER_LIMIT: Duration = Duration::from_millis(800);
+
+/// Events that arrive closer together than this are taken as one burst.
+#[cfg(unix)]
+const QUIET: Duration = Duration::from_millis(10);
+
+/// How long the answer is waited for at a time when other threads may run.
+#[cfg(unix)]
+const ANSWER_SLICE: Duration = Duration::from_millis(50);
+
+/// Reads away the mouse reports that were on their way when reporting was turned
+/// off. The terminal answers a device attributes query only after it has handled
+/// that, so they all come before the answer; nothing after it is read.
+///
+/// With `ruby`, the GVL is released while the answer is awaited. The inner error
+/// is an interrupt raised meanwhile, for the caller to raise once it is done.
+#[cfg(unix)]
+fn discard_reports(ruby: Option<&Ruby>) -> io::Result<Result<(), Error>> {
+    // Without raw mode, as after a panic, the answer cannot be read as it comes.
+    if !is_raw_mode_enabled()? {
+        return Ok(Ok(()));
+    }
+    // Opened before anything is asked: an answer that cannot be read would be
+    // left for the shell.
+    let Some(mut answer) = Answer::open() else {
+        return Ok(Ok(()));
+    };
+    let deadline = Instant::now() + ANSWER_LIMIT;
+    drain_events(deadline)?;
+    execute!(stdout(), Print("\x1b[c"))?;
+    let Some(ruby) = ruby else {
+        answer.discard(deadline)?;
+        return Ok(Ok(()));
+    };
+    let mut interrupted = Ok(());
+    loop {
+        let until = deadline.min(Instant::now() + ANSWER_SLICE);
+        // `None` is an interrupt that is pending and masked: wait with the GVL.
+        let answered = match without_gvl(|| answer.discard(until)) {
+            Some(answered) => answered,
+            None => answer.discard(until),
+        }?;
+        // Runs signal handlers and takes what another thread raised here.
+        interrupted = interrupted.and(ruby.thread_check_ints());
+        if answered || Instant::now() >= deadline {
+            return Ok(interrupted);
+        }
+    }
+}
+
+/// Takes what crossterm has read ahead and what is still arriving for it. It may
+/// hold half a report, which only its own reading can finish: the other half,
+/// read away here, would leave it waiting and swallow the next keys typed.
+///
+/// The GVL stays held, so no other Ruby thread takes an event between the check
+/// and the read.
+#[cfg(unix)]
+fn drain_events(deadline: Instant) -> io::Result<()> {
+    while reads_without_blocking() && Instant::now() < deadline && event::poll(QUIET)? {
+        event::read()?;
+    }
+    Ok(())
+}
+
+/// The Windows console reports the mouse as records, not as bytes a shell reads.
+#[cfg(not(unix))]
+fn discard_reports(_ruby: Option<&Ruby>) -> io::Result<Result<(), Error>> {
+    Ok(Ok(()))
 }
 
 /// Reads `draw`'s only argument, the keyword `synchronized:`. A call without
@@ -233,14 +432,20 @@ where
 
 impl RTerminal {
     fn new(ruby: &Ruby) -> Result<Self, Error> {
+        if Closing::under_way() {
+            return Err(Error::new(ruby.exception_runtime_error(), Closing::MESSAGE));
+        }
         let terminal = ratatui::try_init()
             .map_err(|error| Error::new(ruby.exception_runtime_error(), error.to_string()))?;
         Ok(Self {
             inner: RefCell::new(TerminalKind::Crossterm(terminal)),
             closed: Cell::new(false),
+            closing: Cell::new(false),
+            owner: Some(process::id()),
             generation: Arc::new(AtomicU64::new(0)),
             bracketed_paste: Cell::new(false),
             keyboard_enhancement: Cell::new(false),
+            mouse: Cell::new(None),
         })
     }
 
@@ -250,9 +455,12 @@ impl RTerminal {
         Ok(Self {
             inner: RefCell::new(TerminalKind::Test(terminal)),
             closed: Cell::new(false),
+            closing: Cell::new(false),
+            owner: None,
             generation: Arc::new(AtomicU64::new(0)),
             bracketed_paste: Cell::new(false),
             keyboard_enhancement: Cell::new(false),
+            mouse: Cell::new(None),
         })
     }
 
@@ -266,8 +474,18 @@ impl RTerminal {
                 "Terminal is closed",
             ));
         }
-        self.inner.try_borrow_mut()
-            .map_err(|_| Error::new(ruby.exception_runtime_error(), Self::BUSY))
+        self.inner
+            .try_borrow_mut()
+            .map_err(|_| Error::new(ruby.exception_runtime_error(), self.busy()))
+    }
+
+    /// Why the terminal cannot be used just now.
+    fn busy(&self) -> &'static str {
+        if self.closing.get() {
+            Closing::MESSAGE
+        } else {
+            Self::BUSY
+        }
     }
 
     const BUSY: &'static str = "Terminal is busy inside a draw block";
@@ -446,30 +664,78 @@ impl RTerminal {
         rb_self.set_mode(ruby, &rb_self.keyboard_enhancement, false, PopKeyboardEnhancementFlags)
     }
 
-    /// Turns off every mode still on, trying each even if another fails.
-    fn disable_modes(&self) -> io::Result<()> {
-        let keyboard = switch_mode(&self.keyboard_enhancement, false, PopKeyboardEnhancementFlags);
-        let paste = switch_mode(&self.bracketed_paste, false, DisableBracketedPaste);
-        keyboard.and(paste)
-    }
-
-    fn restore(&self) -> Result<(), String> {
-        if self.closed.get() {
+    /// A test terminal has no TTY to write to, so the mouse stays off.
+    fn set_mouse(&self, ruby: &Ruby, wanted: Option<Motion>) -> Result<(), Error> {
+        if !self.is_crossterm(ruby)? {
             return Ok(());
         }
-        let inner = self.inner.try_borrow().map_err(|_| Self::BUSY.to_owned())?;
+        switch_mouse(&self.mouse, wanted)
+            .map_err(|error| Error::new(ruby.exception_runtime_error(), error.to_string()))
+    }
+
+    fn enable_mouse(ruby: &Ruby, rb_self: &Self, args: &[Value]) -> Result<(), Error> {
+        let motion = motion_option(ruby, args)?;
+        rb_self.set_mouse(ruby, Some(motion))
+    }
+
+    fn disable_mouse(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
+        rb_self.set_mouse(ruby, None)
+    }
+
+    /// Turns off every mode still on, trying each even if another fails.
+    fn disable_modes(&self) -> io::Result<()> {
+        // The mouse first, so that the terminal stops reporting soonest.
+        let mouse = switch_mouse(&self.mouse, None);
+        let keyboard = switch_mode(&self.keyboard_enhancement, false, PopKeyboardEnhancementFlags);
+        let paste = switch_mode(&self.bracketed_paste, false, DisableBracketedPaste);
+        mouse.and(keyboard).and(paste)
+    }
+
+    /// Restores the screen. With `ruby`, other threads and signal handlers run
+    /// while the terminal is awaited; the inner error is what one of them raised
+    /// into this call, returned once everything is restored.
+    fn restore(&self, ruby: Option<&Ruby>) -> Result<Result<(), Error>, String> {
+        if self.closed.get() {
+            return Ok(Ok(()));
+        }
+        // A forked child shares the screen with the process that opened it, which
+        // still uses it. Told apart first: the child may have been forked while
+        // another thread was closing, with the terminal held.
+        if self.in_a_forked_child() {
+            self.closed.set(true);
+            return Ok(Ok(()));
+        }
+        // Held to the end, so that nothing else uses the terminal while the GVL
+        // is released.
+        let inner = self.inner.try_borrow_mut().map_err(|_| self.busy().to_owned())?;
+        let mut interrupted = Ok(());
         if matches!(&*inner, TerminalKind::Crossterm(_)) {
+            let _closing = Closing::begin();
+            self.closing.set(true);
             // The keyboard flag stack belongs to the alternate screen, so modes go off first.
+            let reporting = self.mouse.get().is_some();
             let modes = self.disable_modes();
+            let reports = if reporting && modes.is_ok() {
+                discard_reports(ruby).map(|raised| interrupted = raised)
+            } else {
+                Ok(())
+            };
             let screen = ratatui::try_restore();
-            modes.and(screen).map_err(|error| error.to_string())?;
+            self.closing.set(false);
+            modes.and(reports).and(screen).map_err(|error| error.to_string())?;
         }
         self.closed.set(true);
-        Ok(())
+        Ok(interrupted)
+    }
+
+    fn in_a_forked_child(&self) -> bool {
+        self.owner.is_some_and(|owner| owner != process::id())
     }
 
     fn close(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
-        rb_self.restore().map_err(|message| Error::new(ruby.exception_runtime_error(), message))
+        rb_self
+            .restore(Some(ruby))
+            .map_err(|message| Error::new(ruby.exception_runtime_error(), message))?
     }
 
     fn closed(&self) -> bool {
@@ -479,7 +745,16 @@ impl RTerminal {
 
 impl Drop for RTerminal {
     fn drop(&mut self) {
-        if let Err(message) = self.restore() {
+        // ratatui's terminal writes to the screen as it is dropped, to show a
+        // hidden cursor. In a forked child it is leaked instead.
+        if self.in_a_forked_child() {
+            let inner = self.inner.get_mut();
+            let Ok(dummy) = Terminal::new(TestBackend::new(1, 1));
+            std::mem::forget(std::mem::replace(inner, TerminalKind::Test(dummy)));
+            return;
+        }
+        // Drop can run during garbage collection, so the GVL stays held.
+        if let Err(message) = self.restore(None) {
             // Not eprintln!: it panics when stderr is the terminal that just
             // failed, and a panic in drop aborts. There is nowhere else to report.
             let _ = writeln!(io::stderr(), "ratatui-rb: terminal restore failed: {message}");
@@ -514,6 +789,8 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     terminal.define_method("enable_bracketed_paste", method!(RTerminal::enable_bracketed_paste, 0))?;
     terminal.define_method("disable_bracketed_paste", method!(RTerminal::disable_bracketed_paste, 0))?;
     terminal.define_method("enable_keyboard_enhancement", method!(RTerminal::enable_keyboard_enhancement, 0))?;
+    terminal.define_method("enable_mouse", method!(RTerminal::enable_mouse, -1))?;
+    terminal.define_method("disable_mouse", method!(RTerminal::disable_mouse, 0))?;
     terminal.define_method("disable_keyboard_enhancement", method!(RTerminal::disable_keyboard_enhancement, 0))?;
     terminal.define_method("close", method!(RTerminal::close, 0))?;
     terminal.define_method("closed?", method!(RTerminal::closed, 0))?;

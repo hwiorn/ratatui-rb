@@ -102,7 +102,8 @@ end
 RSpec.describe "RBS runtime check", skip: (Gem.win_platform? && "needs a Unix PTY") do
   let(:mode_methods) do
     %i[enable_bracketed_paste disable_bracketed_paste
-       enable_keyboard_enhancement disable_keyboard_enhancement]
+       enable_keyboard_enhancement disable_keyboard_enhancement
+       enable_mouse disable_mouse]
   end
 
   # Calls draw, with and without its keyword, and each mode method on a checked
@@ -120,13 +121,15 @@ RSpec.describe "RBS runtime check", skip: (Gem.win_platform? && "needs a Unix PT
       terminal = #{terminal}
       terminal.draw { |frame| frame.area }
       terminal.draw(synchronized: true) { |frame| frame.area }
+      terminal.enable_mouse(motion: :all)
       methods = #{mode_methods.inspect}
       results = methods.to_h { |name| [name, terminal.public_send(name)] }
       # A method of the C extension has no source location until a hook wraps it.
       unhooked = [:draw, *methods].select { |name| Ratatui::Terminal.instance_method(name).source_location.nil? }
       # A wrong argument on purpose: the check must be the one to reject it.
       wrong = Ratatui::Terminal.test(2, 1)
-      violations = [-> { wrong.line(0.0) }, -> { wrong.draw(synchronized: 1) { |frame| frame.area } }].map do |call|
+      violations = [-> { wrong.line(0.0) }, -> { wrong.draw(synchronized: 1) { |frame| frame.area } },
+                    -> { wrong.enable_mouse(motion: :wheel) }].map do |call|
         call.call
         nil
       rescue RBS::Test::Tester::TypeError => e
@@ -194,7 +197,7 @@ RSpec.describe "RBS runtime check", skip: (Gem.win_platform? && "needs a Unix PT
   ].each do |name, terminal, keyboard, supported|
     it "accepts draw and what the mode methods return on #{name}" do
       checked = checked_calls(terminal, keyboard: keyboard)
-      expect(checked).to eq(unhooked: [], supported: supported, violations: ["RBS::Test::Tester::TypeError"] * 2)
+      expect(checked).to eq(unhooked: [], supported: supported, violations: ["RBS::Test::Tester::TypeError"] * 3)
     end
   end
 

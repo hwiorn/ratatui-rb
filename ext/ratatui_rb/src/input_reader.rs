@@ -14,7 +14,7 @@
 //! outlast a timeout.
 
 #[cfg(unix)]
-pub(crate) use unix::prepare;
+pub(crate) use unix::{prepare, reads_without_blocking, Answer};
 
 /// Windows input is not read through a descriptor.
 #[cfg(not(unix))]
@@ -24,19 +24,24 @@ pub(crate) fn prepare() -> std::io::Result<()> {
 
 #[cfg(unix)]
 mod unix {
+    use std::ffi::OsStr;
     use std::fs::{self, File};
-    use std::io::{self, IsTerminal, Write};
+    use std::io::{self, IsTerminal, Read, Write};
     use std::mem::MaybeUninit;
     use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::path::PathBuf;
     use std::sync::{Mutex, PoisonError};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use ratatui::crossterm::event;
 
     enum State {
         /// crossterm has no reader yet, so preparing can be tried again.
         Unprepared,
-        Ready,
+        /// `nonblocking` is true when crossterm's reader is known not to block.
+        Ready { nonblocking: bool },
         /// crossterm's reader exists and cannot be made again.
         Failed(String),
     }
@@ -48,12 +53,12 @@ mod unix {
     pub(crate) fn prepare() -> io::Result<()> {
         let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
         match &*state {
-            State::Ready => return Ok(()),
+            State::Ready { .. } => return Ok(()),
             State::Failed(message) => return Err(io::Error::other(message.clone())),
             State::Unprepared => {}
         }
         let Some(terminal) = controlling_terminal()? else {
-            *state = State::Ready;
+            *state = State::Ready { nonblocking: false };
             return Ok(());
         };
         let on_stdin = io::stdin().is_terminal();
@@ -61,7 +66,7 @@ mod unix {
         // tcgetpgrp succeeds only on the controlling terminal.
         // SAFETY: tcgetpgrp takes a descriptor number and nothing else.
         if on_stdin && unsafe { libc::tcgetpgrp(libc::STDIN_FILENO) } < 0 {
-            *state = State::Ready;
+            *state = State::Ready { nonblocking: false };
             return Ok(());
         }
         let hidden = if on_stdin { Some(HiddenStdin::new()?) } else { None };
@@ -76,15 +81,114 @@ mod unix {
             return Err(error);
         }
         // The reader works from here on; what is left only decides whether it blocks.
-        *state = State::Ready;
-        unblock_new(before, terminal)
+        *state = State::Ready { nonblocking: false };
+        let nonblocking = unblock_new(before, terminal)?;
+        *state = State::Ready { nonblocking };
+        Ok(())
+    }
+
+    /// Whether crossterm has a reader that returns when nothing is left to read,
+    /// so that it can be drained.
+    pub(crate) fn reads_without_blocking() -> bool {
+        let state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+        matches!(*state, State::Ready { nonblocking: true })
+    }
+
+    /// The terminal's input, to read a device attributes answer away from.
+    pub(crate) struct Answer {
+        terminal: File,
+        /// How much of the answer's start, `ESC [ ?`, has arrived.
+        matched: u8,
+    }
+
+    impl Answer {
+        /// `None` where neither the terminal's own path nor `/dev/tty` opens.
+        pub(crate) fn open() -> Option<Self> {
+            Some(Self { terminal: open_input()?, matched: 0 })
+        }
+
+        /// Reads one byte at a time, discarding, up to the end of the answer
+        /// (`ESC [ ? ... c`), and takes nothing after it. `false` means `until`
+        /// passed first; the call can then be made again. Raw mode must be on.
+        pub(crate) fn discard(&mut self, until: Instant) -> io::Result<bool> {
+            let mut byte = [0_u8];
+            while Instant::now() < until {
+                match self.terminal.read(&mut byte) {
+                    Ok(0) => return Ok(true),
+                    Ok(_) => match (self.matched, byte[0]) {
+                        (_, 0x1b) => self.matched = 1,
+                        (1, b'[') => self.matched = 2,
+                        (2, b'?') => self.matched = 3,
+                        (3, b'0'..=b'9' | b';') => {}
+                        (3, b'c') => return Ok(true),
+                        _ => self.matched = 0,
+                    },
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                        let left = until.saturating_duration_since(Instant::now());
+                        wait_readable(&self.terminal, left)?;
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(false)
+        }
+    }
+
+    /// A non-blocking descriptor of its own on the terminal that input is read
+    /// from: the one on stdin if that is a terminal, as raw mode is set there,
+    /// else the controlling terminal.
+    ///
+    /// The path of a terminal on stdin can be closed to this process, as after
+    /// `su`; `/dev/tty` then reaches it if it is the controlling terminal. A
+    /// failure to open is not an error: the caller then asks the terminal nothing.
+    fn open_input() -> Option<File> {
+        let open = |path: PathBuf| {
+            File::options().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY).open(path)
+        };
+        if !io::stdin().is_terminal() {
+            return open("/dev/tty".into()).ok();
+        }
+        stdin_path().and_then(open).ok().or_else(|| {
+            // SAFETY: tcgetpgrp takes a descriptor number and nothing else.
+            let controlling = unsafe { libc::tcgetpgrp(libc::STDIN_FILENO) } >= 0;
+            controlling.then(|| open("/dev/tty".into()).ok()).flatten()
+        })
+    }
+
+    /// The path of the terminal on stdin.
+    fn stdin_path() -> io::Result<PathBuf> {
+        let mut name = [0_u8; 256];
+        // SAFETY: ttyname_r writes at most `name.len()` bytes into `name`.
+        let failed =
+            unsafe { libc::ttyname_r(libc::STDIN_FILENO, name.as_mut_ptr().cast(), name.len()) };
+        if failed != 0 {
+            return Err(io::Error::from_raw_os_error(failed));
+        }
+        let length = name.iter().position(|&byte| byte == 0).unwrap_or(name.len());
+        Ok(PathBuf::from(OsStr::from_bytes(&name[..length])))
+    }
+
+    /// Returns once `file` has something to read, or `limit` has passed.
+    fn wait_readable(file: &File, limit: Duration) -> io::Result<()> {
+        let mut waiting = libc::pollfd { fd: file.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        // Rounded up, so that a wait below a millisecond does not spin.
+        let millis =
+            libc::c_int::try_from(limit.as_micros().div_ceil(1000)).unwrap_or(libc::c_int::MAX);
+        // SAFETY: `waiting` is one pollfd, as the count of 1 says.
+        match checked(unsafe { libc::poll(&mut waiting, 1, millis) }) {
+            Err(error) if error.kind() != io::ErrorKind::Interrupted => Err(error),
+            _ => Ok(()),
+        }
     }
 
     /// The device number of `/dev/tty`, or `None` without a controlling terminal.
     fn controlling_terminal() -> io::Result<Option<libc::dev_t>> {
         match File::options().read(true).write(true).open("/dev/tty") {
             Ok(terminal) => device(terminal.as_raw_fd()).map(Some),
-            Err(error) if matches!(error.raw_os_error(), Some(libc::ENXIO | libc::ENOENT)) => Ok(None),
+            Err(error) if matches!(error.raw_os_error(), Some(libc::ENXIO | libc::ENOENT)) => {
+                Ok(None)
+            }
             Err(error) => Err(error),
         }
     }
@@ -95,20 +199,20 @@ mod unix {
     /// Ruby releases the GVL around `open`, so other threads can open files while
     /// the reader is created. With none or several new ones, or no list of them,
     /// which is the reader's is unknown: nothing is changed and it stays blocking.
-    fn unblock_new(before: Option<Vec<RawFd>>, terminal: libc::dev_t) -> io::Result<()> {
+    fn unblock_new(before: Option<Vec<RawFd>>, terminal: libc::dev_t) -> io::Result<bool> {
         let (Some(before), Some(after)) = (before, descriptors_on(terminal)) else {
-            return Ok(());
+            return Ok(false);
         };
         let mut new = after.into_iter().filter(|fd| !before.contains(fd));
         let (Some(reader), None) = (new.next(), new.next()) else {
-            return Ok(());
+            return Ok(false);
         };
         // SAFETY: F_GETFL takes no argument and is defined for any number.
         let flags = checked(unsafe { libc::fcntl(reader, libc::F_GETFL) })?;
         // SAFETY: F_SETFL takes an integer, and `reader` was just found to be open
         // on this terminal.
         checked(unsafe { libc::fcntl(reader, libc::F_SETFL, flags | libc::O_NONBLOCK) })?;
-        Ok(())
+        Ok(true)
     }
 
     /// The open descriptors on the device `terminal`, where they can be listed.

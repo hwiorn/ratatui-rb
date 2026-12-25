@@ -276,6 +276,7 @@ module Ratatui
   # Owns the backend and drives rendering. `Terminal.new` uses the real
   # crossterm backend; `Terminal.test` uses a headless backend for specs.
   class Terminal
+    # Raises while another terminal of the process is closing.
     def self.new: () -> Terminal
     def self.test: (Integer width, Integer height) -> Terminal
     def draw: (?synchronized: bool) { (Frame frame) -> void } -> void
@@ -301,7 +302,18 @@ module Ratatui
     # any thread and the process cannot exit.
     def enable_keyboard_enhancement: () -> bool
     def disable_keyboard_enhancement: () -> void
-    # Also turns off the modes enabled above.
+    # Reports presses, releases, drags and the wheel as mouse events, and with
+    # motion: :all movement without a button too. Enabling again with the other
+    # motion changes to it. close turns it off; nothing happens on a test
+    # terminal. On Windows motion makes no difference.
+    def enable_mouse: (?motion: :drag | :all) -> void
+    def disable_mouse: () -> void
+    # Also turns off the modes enabled above. With the mouse on, it then discards
+    # input not yet read, up to the terminal's answer to a device attributes
+    # query, so that mouse reports on their way are not left for the shell. It
+    # waits at most 0.8 s for that answer, while other threads and signal handlers
+    # run; other calls to the terminal raise meanwhile. A later answer reaches the
+    # shell. In a forked child close leaves the parent's terminal alone.
     def close: () -> void
     def closed?: () -> bool
   end

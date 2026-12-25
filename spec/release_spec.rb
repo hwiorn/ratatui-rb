@@ -28,15 +28,16 @@ RSpec.describe "Source gem release" do
     text = ["README.md", "CHANGELOG.md"].select { |name| File.exist?(name) }.map { |name| File.read(name) }.join
     features = %w[enable_bracketed_paste disable_bracketed_paste enable_keyboard_enhancement
                   disable_keyboard_enhancement :paste :release synchronized: frame.cell set_cell_style
-                  ImageData.fit formats:]
+                  ImageData.fit formats: enable_mouse(motion: disable_mouse]
     expect(features.reject { |feature| text.include?(feature) }).to eq([])
   end
 
   it "explains the new features on the concept pages they extend" do
     pages = {
-      "docs/concepts/event-handling.md" => %w[enable_bracketed_paste enable_keyboard_enhancement :paste :release],
+      "docs/concepts/event-handling.md" => %w[enable_bracketed_paste enable_keyboard_enhancement :paste :release
+                                              enable_mouse(motion:],
       "docs/concepts/backends.md" => %w[disable_bracketed_paste disable_keyboard_enhancement synchronized:
-                                        set_cell_style]
+                                        set_cell_style disable_mouse]
     }
     missing = pages.to_h { |page, features| [page, features.reject { |feature| File.read(page).include?(feature) }] }
     expect(missing).to eq(pages.to_h { |page, _| [page, []] })
@@ -75,7 +76,7 @@ RSpec.describe "Source gem release" do
   it "runs every example of the new features as written",
      skip: (Gem.win_platform? && "needs a Unix PTY") do
     pages = ["README.md", "docs/concepts/event-handling.md", "docs/concepts/backends.md"]
-    calls = /enable_bracketed_paste|enable_keyboard_enhancement|Thread\.new|synchronized:|set_cell_style|ImageData/
+    calls = /enable_bracketed_paste|enable_keyboard_enhancement|enable_mouse\(motion|Thread\.new|synchronized:|set_cell_style|ImageData/
     examples = pages.map { |page| File.read(page).scan(/```ruby\n(.*?)```/m).flatten.grep(calls) }
     expect(examples.map(&:size)).to all(be_positive)
     Dir.mktmpdir do |directory|

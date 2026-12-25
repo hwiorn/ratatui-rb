@@ -18,7 +18,8 @@ This creates a terminal using the crossterm backend, which:
   handling—each keystroke is delivered raw to your app).
 - Switches to the **alternate screen** automatically (preserves your shell session; when the app
   closes, the previous terminal content reappears).
-- Supports mouse capture via `Ratatui::Events.enable_mouse`.
+- Supports mouse reporting via `terminal.enable_mouse`, which `close` or
+  `terminal.disable_mouse` turns off again.
 
 After drawing, the terminal computes and flushes only the changed cells to the screen, so
 performance is efficient even though you redraw every frame.

@@ -15,6 +15,11 @@ module PtyHelpers
   # A supporting terminal reports its flags before its device attributes, an
   # unsupporting one sends only the attributes, and a silent one sends nothing.
   KEYBOARD_ANSWERS = { supported: "\e[?0u\e[?62c", unsupported: "\e[?62c", silent: "" }.freeze
+  # A device attributes query on its own, which every terminal that answers does.
+  ATTRIBUTES_QUERY = /(?<!\?u)\e\[c/
+  ATTRIBUTES = "\e[?62c"
+  # What ends the switching off of mouse reporting.
+  MOUSE_OFF = "\e[?1000l"
   READY = "PTY-READY"
   # Seconds between the parts of an `input` given as an Array.
   PAUSE = 1
@@ -25,10 +30,12 @@ module PtyHelpers
   end
 
   # The value of the script's last expression.
-  def pty_eval(script, keyboard: :supported, input: nil, resize: nil)
+  # `late` is what is still on its way from the terminal when the mouse is switched
+  # off: it arrives then, ahead of any later answer.
+  def pty_eval(script, keyboard: :supported, input: nil, resize: nil, late: nil)
     Tempfile.create("pty-result") do |file|
       wrapped = "File.binwrite(#{file.path.inspect}, Marshal.dump(begin\n#{script}\nend))"
-      pty_session(wrapped, keyboard: keyboard, input: input, resize: resize)
+      pty_session(wrapped, keyboard: keyboard, input: input, resize: resize, late: late)
       Marshal.load(File.binread(file.path))
     end
   end
@@ -54,10 +61,11 @@ module PtyHelpers
 
   # Once the script has written READY, `input` is typed, an Array one part at a
   # time, and the window takes the [rows, columns] of `resize`.
-  def pty_session(script, keyboard:, input: nil, resize: nil, status: 0)
+  def pty_session(script, keyboard:, input: nil, resize: nil, status: 0, late: nil)
     reader, writer, pid = PTY.spawn(RbConfig.ruby, "-I", LIB, "-r", "ratatui", "-e", script)
     reader.winsize = [24, 80]
-    output = pty_converse(reader, writer, KEYBOARD_ANSWERS.fetch(keyboard), input, resize)
+    attributes = keyboard == :silent ? "" : ATTRIBUTES
+    output = pty_converse(reader, writer, KEYBOARD_ANSWERS.fetch(keyboard), attributes, late, input, resize)
     _, result = Process.wait2(pid)
     pid = nil
     return output if result.exitstatus == status
@@ -73,12 +81,14 @@ module PtyHelpers
     writer&.close
   end
 
-  def pty_converse(reader, writer, answer, input, resize)
+  def pty_converse(reader, writer, answer, attributes, late, input, resize)
     output = "".b
     pending = "".b
     parts = Array(input).map(&:b)
     part_due = 0
     answered = 0
+    identified = 0
+    switched_off = 0
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TIMEOUT
     loop do
       now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -99,6 +109,12 @@ module PtyHelpers
       asked = output.scan(KEYBOARD_QUERY).size
       pending << answer * (asked - answered)
       answered = asked
+      off = output.scan(MOUSE_OFF).size
+      pending << late.to_s.b * (off - switched_off)
+      switched_off = off
+      queried = output.scan(ATTRIBUTES_QUERY).size
+      pending << attributes.b * (queried - identified)
+      identified = queried
       if resize && output.include?(READY)
         reader.winsize = resize
         resize = nil

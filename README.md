@@ -20,12 +20,12 @@ From a checkout:
 
 ```sh
 gem build ratatui-rb.gemspec --strict
-gem install ./ratatui-rb-0.3.0.gem
+gem install ./ratatui-rb-0.4.0.gem
 ruby -rratatui -e 'puts Ratatui.native_version'
 ```
 
 For the published gem, use `gem install ratatui-rb` or add
-`gem "ratatui-rb", "~> 0.3.0"` to your Gemfile and run `bundle install`.
+`gem "ratatui-rb", "~> 0.4.0"` to your Gemfile and run `bundle install`.
 
 ## Your first screen
 
@@ -50,6 +50,9 @@ end
 Use `frame.area` inside `draw`. A frame is valid only during its block.
 Calling `size`, `buffer`, `clear`, cursor methods, `close` or another `draw` on
 the same terminal inside that block raises `RuntimeError`.
+
+A terminal belongs to the process that opened it: in a forked child, `close`
+and exiting leave it alone.
 
 ## Headless example
 
@@ -94,7 +97,7 @@ or row, not the selection. Use them for large jumps when you know the
 viewport. Otherwise call `select` alone and let Ratatui adjust the offset.
 Reset a reused standalone buffer before redrawing a whole screen.
 
-## Input, frames and images (next release)
+## Input, frames and images (0.4.0)
 
 All of this is opt-in. A program that uses none of it sends the terminal the
 same bytes as before.
@@ -159,6 +162,39 @@ end
 50 ms. Without a controlling terminal, or when `$stdin` is another terminal, a
 half-received key sequence can make a wait outlast its timeout. A child forked
 while a thread waits gets no input.
+
+### Mouse
+
+```ruby
+require "ratatui"
+
+terminal = Ratatui::Terminal.new
+begin
+  terminal.enable_mouse(motion: :drag)
+  status = "click somewhere, q quits"
+  loop do
+    terminal.draw { |frame| frame.render_full(status) }
+    event = Ratatui::Events.read
+    break if event[:key] == "q"
+    next unless event[:type] == :mouse && event[:action] == :down
+
+    status = "column #{event[:column]}, row #{event[:row]}"
+  end
+ensure
+  terminal.close
+end
+```
+
+`motion: :drag` reports presses, releases, drags and the wheel; `motion: :all`
+adds movement without a button. `close` turns the mouse off, as `disable_mouse`
+does earlier. With the mouse on, `close` also discards input not yet read, so
+that late mouse reports do not show up in your shell. It waits up to 0.8 s for
+the terminal to answer, while other threads run; a terminal that answers later
+than that puts its answer into your shell.
+With another thread blocked in `Events.read`, `close` often waits the full 0.8 s,
+and over a slow link a report that arrives in two parts more than 10 ms apart
+can cost typed keys, up to the next `m` or `M`, after a reopen in the same
+process.
 
 ### Synchronized drawing
 
@@ -327,3 +363,7 @@ the complete styled buffer; use `terminal.buffer` when you need styles.
 ## License
 
 [MIT](LICENSE) © 2026 Tim Lee.
+
+The native gems also hold compiled Rust crates; [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES)
+has their notices. `ruby script/third_party_licenses.rb` makes it again after
+`Cargo.lock` changes.

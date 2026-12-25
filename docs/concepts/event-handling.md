@@ -158,18 +158,35 @@ Windows the call returns false.
 
 ### Mouse events
 
-First, enable mouse capture:
+First, turn mouse reporting on for the terminal:
 
 ```ruby
-Ratatui::Events.enable_mouse
+require "ratatui"
+
+terminal = Ratatui::Terminal.new
+begin
+  terminal.enable_mouse(motion: :drag)
+  seen = "move the wheel, q quits"
+  loop do
+    terminal.draw { |frame| frame.render_full(seen) }
+    event = Ratatui::Events.read
+    break if event[:key] == "q"
+
+    seen = event[:action].to_s if event[:type] == :mouse
+  end
+ensure
+  terminal.close
+end
 ```
 
-Then, mouse events arrive in the same `read` stream:
+`motion: :drag`, the default, reports presses, releases, drags and the wheel.
+`motion: :all` also reports movement without a button. On Windows both report all
+movement. Then, mouse events arrive in the same `read` stream:
 
 ```ruby
 {
   type: :mouse,
-  action: :down,              # :down, :up, :drag, :scroll_down, :scroll_up, :scroll_left, :scroll_right
+  action: :down,              # :down, :up, :drag, :moved, :scroll_down, :scroll_up, :scroll_left, :scroll_right
   button: :left,              # :left, :middle, :right (not all actions use button)
   column: 10,                 # x coordinate in cells
   row: 5,                     # y coordinate in cells
@@ -197,11 +214,21 @@ handle = lambda do |event|
 end
 ```
 
-After your app exits, disable mouse capture to restore normal terminal behavior:
+`terminal.close` turns the mouse off, and `terminal.disable_mouse` does so
+earlier. The terminal may already have sent reports when it learns of that, and a
+shell would print them. So with the mouse on, `close` asks the terminal for its
+device attributes and discards what arrives up to the answer, which comes after
+every report. That includes keys typed but not yet read. To keep those, call
+`disable_mouse`, read events until none arrive, and then close. `close` waits at
+most 0.8 seconds for the answer, and skips this after a panic.
+With another thread blocked in `Events.read`, `close` often waits the full 0.8 s,
+and over a slow link a report that arrives in two parts more than 10 ms apart
+can cost typed keys, up to the next `m` or `M`, after a reopen in the same
+process.
 
-```ruby
-Ratatui::Events.disable_mouse
-```
+The older `Ratatui::Events.enable_mouse` and `disable_mouse` still work. `close`
+knows nothing of them, so a program that uses them must call `disable_mouse`
+itself.
 
 ## Handling multiple event sources
 
