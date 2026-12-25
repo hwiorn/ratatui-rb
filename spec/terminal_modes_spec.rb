@@ -136,24 +136,31 @@ RSpec.describe "Ratatui::Terminal input modes", skip: (Gem.win_platform? && "nee
   # A silent terminal, and one that stops half-way through its reply.
   { "a silent terminal" => "", "a terminal that stops half-way through its reply" => "\e[" }.each do |name, reply|
     it "ends the keyboard query within about 2 s on #{name}, with threads running" do
-      result, seconds, ticks = pty_eval(<<~RUBY, keyboard: :silent, input: reply)
+      result, seconds, alone, during = pty_eval(<<~RUBY, keyboard: :silent, input: reply)
+        clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
         terminal = Ratatui::Terminal.new
         ticks = 0
         Thread.new { loop { sleep 0.05; ticks += 1 } }
+        # Ticks a second in a plain sleep, to compare with: how soon the thread
+        # wakes is up to the timers of the machine.
+        from, before = clock.call, ticks
+        sleep 0.5
+        alone = (ticks - before) / (clock.call - from)
         $stdout.write(#{PtyHelpers::READY.inspect})
         $stdout.flush
         sleep 0.1
         before = ticks
-        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        started = clock.call
         result = terminal.enable_keyboard_enhancement
-        seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
-        during = ticks - before
+        seconds = clock.call - started
+        during = (ticks - before) / seconds
         terminal.close
-        [result, seconds, during]
+        [result, seconds, alone, during]
       RUBY
       expect(result).to be(false)
       expect(seconds).to be < 2.5
-      expect(ticks).to be >= 20
+      expect(alone).to be > 0
+      expect(during).to be >= alone / 2, "ticks a second: #{during} waiting, #{alone} sleeping"
     end
   end
 
@@ -232,6 +239,26 @@ RSpec.describe "Ratatui::Terminal synchronized draw", skip: (Gem.win_platform? &
   it "adds no more than 16 bytes to a synchronized frame" do
     added = pty_run(synchronized("hello")).bytesize - pty_run(drawing("hello")).bytesize
     expect(added).to be_between(1, 16)
+  end
+
+  # Nothing resumes the block, so the draw itself never sends the end mark. A
+  # terminal left inside an update would not show the screen it gets back.
+  it "ends the update of a suspended draw before anything else it gives back" do
+    out = pty_run(<<~RUBY)
+      t = Ratatui::Terminal.new
+      t.enable_bracketed_paste
+      Fiber.new { t.draw(synchronized: true) { Fiber.yield } }.resume
+    RUBY
+    expect(out.scan(/#{marks}|\e\[\?2004l|\e\[\?1049l/)).to eq([sync_begin, sync_end, "\e[?2004l", "\e[?1049l"])
+  end
+
+  it "sends no mark when it frees a suspended draw that was not synchronized" do
+    out = pty_run(<<~RUBY)
+      t = Ratatui::Terminal.new
+      t.draw(synchronized: true) { |f| f.area }
+      Fiber.new { t.draw { Fiber.yield } }.resume
+    RUBY
+    expect(out.scan(/#{marks}|\e\[\?1049l/)).to eq([sync_begin, sync_end, "\e[?1049l"])
   end
 
   it "writes nothing for a synchronized draw on a test terminal" do

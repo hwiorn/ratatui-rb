@@ -177,7 +177,13 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
 
   describe "waiting for input with other threads" do
     let(:ready) { "$stdout.write(#{PtyHelpers::READY.inspect}); $stdout.flush" }
-    let(:ticker) { "ticks = 0; Thread.new { loop { sleep 0.01; ticks += 1 } }; sleep 0.02" }
+    # A 10 ms thread, and `rate`, which counts its ticks a second while a block
+    # runs. How soon it wakes is up to the timers of the machine (about 30 ms on
+    # CI's macOS), so a wait is compared with a plain sleep in the same process.
+    let(:ticker) do
+      "ticks = 0; Thread.new { loop { sleep 0.01; ticks += 1 } }; sleep 0.02; " \
+        "rate = ->(&work) { from, before = #{clock}, ticks; work.call; (ticks - before) / (#{clock} - from) }"
+    end
     let(:clock) { "Process.clock_gettime(Process::CLOCK_MONOTONIC)" }
     # "x" is typed PtyHelpers::PAUSE seconds after the script is ready, so a wait
     # that cannot be interrupted still ends.
@@ -196,48 +202,54 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
       expect(seconds).to be_between(0.2, 0.35)
     end
 
-    it "lets a 10 ms thread run at least 15 times during poll(200)" do
-      ticks = pty_eval(<<~RUBY)
+    it "lets a 10 ms thread run during poll(200) as it does during a sleep" do
+      alone, during = pty_eval(<<~RUBY)
         terminal = Ratatui::Terminal.new
         #{ticker}
-        before = ticks
-        Ratatui::Events.poll(200)
-        during = ticks - before
+        alone = rate.call { sleep 0.2 }
+        during = rate.call { Ratatui::Events.poll(200) }
         terminal.close
-        during
+        [alone, during]
       RUBY
-      expect(ticks).to be >= 15, "background ticks: #{ticks}"
+      expect_ticks(alone, during)
     end
 
     it "returns an event that arrives during the wait, with other threads running" do
-      arrived, ticks, event = pty_eval(<<~RUBY, input: later_key)
+      arrived, alone, during, event = pty_eval(<<~RUBY, input: later_key)
         terminal = Ratatui::Terminal.new
         #{ticker}
+        alone = rate.call { sleep #{PtyHelpers::PAUSE} }
         #{ready}
-        before = ticks
-        arrived = Ratatui::Events.poll(5000)
-        during = ticks - before
+        arrived = nil
+        during = rate.call { arrived = Ratatui::Events.poll(5000) }
         event = Ratatui::Events.read if arrived
         terminal.close
-        [arrived, during, event]
+        [arrived, alone, during, event]
       RUBY
       expect([arrived, event]).to eq([true, key_event("x")])
-      expect(ticks).to be >= 50, "background ticks: #{ticks}"
+      expect_ticks(alone, during)
     end
 
     it "lets other threads run while read blocks" do
-      ticks, event = pty_eval(<<~RUBY, input: later_key)
+      alone, during, event = pty_eval(<<~RUBY, input: later_key)
         terminal = Ratatui::Terminal.new
         #{ticker}
+        alone = rate.call { sleep #{PtyHelpers::PAUSE} }
         #{ready}
-        before = ticks
-        event = Ratatui::Events.read
-        during = ticks - before
+        event = nil
+        during = rate.call { event = Ratatui::Events.read }
         terminal.close
-        [during, event]
+        [alone, during, event]
       RUBY
       expect(event).to eq(key_event("x"))
-      expect(ticks).to be >= 50, "background ticks: #{ticks}"
+      expect_ticks(alone, during)
+    end
+
+    # At least half the ticks of a sleep: a wait that keeps the interpreter lock
+    # leaves the thread next to none.
+    def expect_ticks(alone, during)
+      expect(alone).to be > 0
+      expect(during).to be >= alone / 2, "ticks a second: #{during} waiting, #{alone} sleeping"
     end
 
     # Raises in a thread blocked in `wait`, then reads the key typed afterwards.

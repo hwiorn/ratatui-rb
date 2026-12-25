@@ -34,7 +34,7 @@ RSpec.describe "Ratatui::Events sharing the terminal", skip: (Gem.win_platform? 
         [cooked, cooked_after, raw, raw_after, `stty -g`]
       RUBY
       expect(raw).not_to eq(cooked)
-      expect([cooked_after, raw_after, closed]).to eq([cooked, raw, cooked])
+      expect([cooked_after, raw_after, settled(closed)]).to eq([cooked, raw, settled(cooked)])
     end
 
     it "changes none of them while it waits" do
@@ -48,7 +48,7 @@ RSpec.describe "Ratatui::Events sharing the terminal", skip: (Gem.win_platform? 
         terminal.close
         [before, during]
       RUBY
-      expect(during).to eq(before)
+      expect(settled(during)).to eq(settled(before))
     end
 
     it "does not bring raw mode back when the terminal is closed during a wait" do
@@ -61,7 +61,7 @@ RSpec.describe "Ratatui::Events sharing the terminal", skip: (Gem.win_platform? 
         waiter.join
         [cooked, `stty -g`]
       RUBY
-      expect(closed).to eq(cooked)
+      expect(settled(closed)).to eq(settled(cooked))
     end
 
     # Each change saves the settings during a wait and restores them after it ends.
@@ -82,7 +82,7 @@ RSpec.describe "Ratatui::Events sharing the terminal", skip: (Gem.win_platform? 
           Ratatui::Events.poll(100)
           [before, `stty -g`]
         RUBY
-        expect(after).to eq(before)
+        expect(settled(after)).to eq(settled(before))
       end
     end
   end

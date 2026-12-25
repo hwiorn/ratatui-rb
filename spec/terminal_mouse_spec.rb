@@ -348,26 +348,31 @@ RSpec.describe "Ratatui::Terminal mouse modes", skip: (Gem.win_platform? && "nee
   end
 
   it "lets other threads and signal handlers run while close waits" do
-    ticks, handled, took = pty_eval(<<~RUBY, keyboard: :silent)
+    alone, during, handled, took = pty_eval(<<~RUBY, keyboard: :silent)
       clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
       t = Ratatui::Terminal.new
       t.enable_mouse
       handled = nil
       trap(:USR1) { handled ||= clock.call }
       ticks = 0
-      ticker = Thread.new { loop { ticks += 1; sleep 0.01 } }
+      ticker = Thread.new { loop { sleep 0.01; ticks += 1 } }
+      # Ticks a second in a plain sleep, to compare with: how soon the thread
+      # wakes is up to the timers of the machine.
+      from, before = clock.call, ticks
+      sleep 0.8
+      alone = (ticks - before) / (clock.call - from)
       sender = Thread.new { sleep 0.2; Process.kill(:USR1, Process.pid) }
-      sleep 0.05
       before = ticks
       started = clock.call
       t.close
       finished = clock.call
-      during = ticks - before
+      during = (ticks - before) / (finished - started)
       sender.join
       ticker.kill
-      [during, handled - started, finished - started]
+      [alone, during, handled - started, finished - started]
     RUBY
-    expect(ticks).to be >= 20
+    expect(alone).to be > 0
+    expect(during).to be >= alone / 2, "ticks a second: #{during} waiting, #{alone} sleeping"
     expect(handled).to be < 0.5
     expect(took).to be_between(0.5, 1)
   end
@@ -472,6 +477,26 @@ RSpec.describe "Ratatui::Terminal mouse modes", skip: (Gem.win_platform? && "nee
     RUBY
     expect(said).to eq(["ran", "ran"])
     expect(success).to be(true)
+  end
+
+  # Where Ruby frees the terminal at exit (3.1 and 4.0 do), the screen is given
+  # back although the block still holds the terminal and can never be resumed.
+  it "gives the screen back at exit although a draw block is still suspended" do
+    drawing = <<~RUBY
+      t = Ratatui::Terminal.new
+      t.enable_bracketed_paste
+      t.enable_mouse
+      Fiber.new { t.draw { |frame| Fiber.yield } }.resume
+    RUBY
+    out = pty_run(<<~RUBY)
+      before = `stty -g`
+      system(RbConfig.ruby, "-I", #{PtyHelpers::LIB.inspect}, "-r", "ratatui", "-e", #{drawing.inspect})
+      print Marshal.dump([before, `stty -g`]).unpack1("H*")
+    RUBY
+    modes = enter + "\e[?2004h" + drag_on + drag_off + "\e[?2004l" + question + leave
+    expect(out).to start_with(modes)
+    before, after = Marshal.load([out.delete_prefix(modes)].pack("H*"))
+    expect(settled(after)).to eq(settled(before))
   end
 
   it "is left alone by a forked child that exits or closes" do

@@ -24,6 +24,13 @@ module PtyHelpers
   # Seconds between the parts of an `input` given as an Array.
   PAUSE = 1
 
+  # macOS sets PENDIN, 0x20000000 of lflag, by itself when input is pending at a
+  # switch back to cooked mode: a state of the line discipline, not a setting.
+  # Takes `stty -g` output; other systems have no `lflag=` in it.
+  def settled(settings)
+    settings.sub(/(?<=:lflag=)\h+/) { |lflag| (lflag.to_i(16) & ~0x20000000).to_s(16) }
+  end
+
   # Everything the script wrote to the terminal.
   def pty_run(script, keyboard: :supported, status: 0)
     pty_session(script, keyboard: keyboard, status: status)

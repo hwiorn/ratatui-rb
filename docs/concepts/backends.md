@@ -77,8 +77,12 @@ turned them on. `disable_bracketed_paste` and `disable_keyboard_enhancement` do
 so earlier. See [event handling](event-handling.md) for what the modes do.
 
 A `draw` block suspended in a fiber that is never resumed, for example inside an
-abandoned `Enumerator`, leaves the terminal busy: `close` raises and the screen
-is not restored at exit.
+abandoned `Enumerator`, leaves the terminal busy: `close` raises. The screen is
+restored when Ruby frees the terminal, which it does at exit.
+
+Only one open terminal at a time is supported. Every `Terminal.new` uses the same
+screen, so when Ruby frees one that was never closed, it gives that screen back,
+even while another terminal is using it.
 
 Check if a terminal is closed:
 

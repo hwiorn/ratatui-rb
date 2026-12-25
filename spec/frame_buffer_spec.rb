@@ -196,6 +196,17 @@ RSpec.describe "Ratatui::Frame of a suspended draw block" do
     expect(output[/\d+x\d+ .*/]).to eq("20x5 kRed")
   end
 
+  # Ruby 3.1 frees every object at exit, also a terminal whose draw block is
+  # still suspended. A test terminal has no screen to give back.
+  it "drops a test terminal with a suspended draw block without a word" do
+    output = run_child(<<~RUBY)
+      t = Ratatui::Terminal.test(20, 5)
+      Fiber.new { t.draw { |f| Fiber.yield } }.resume
+      print "done"
+    RUBY
+    expect(output).to eq("done")
+  end
+
   # The fiber is never resumed and its thread is gone, so the block never ends.
   it "keeps the frame usable after the thread of its suspended fiber has ended" do
     output = run_child(<<~RUBY + use_frame)

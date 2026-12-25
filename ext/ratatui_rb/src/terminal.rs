@@ -9,7 +9,7 @@
 use std::cell::{Cell, RefCell};
 use std::io::{self, stdout, ErrorKind, Stdout, Write};
 use std::process;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 #[cfg(unix)]
 use std::time::{Duration, Instant};
@@ -94,6 +94,9 @@ pub struct RFrame {
     /// on that fiber's stack, so the stack has to live as long as this object,
     /// also when nothing else refers to a fiber suspended inside the block.
     fiber: Opaque<Value>,
+    /// Set when the block places the cursor: the draw then shows it, and hides it
+    /// otherwise.
+    cursor_placed: Arc<AtomicBool>,
 }
 
 impl DataTypeFunctions for RFrame {
@@ -167,6 +170,7 @@ impl RFrame {
         // SAFETY: see `area`.
         let frame = unsafe { &mut *ptr };
         frame.set_cursor_position((x, y));
+        rb_self.cursor_placed.store(true, Ordering::SeqCst);
         Ok(())
     }
 
@@ -229,6 +233,12 @@ pub struct RTerminal {
     bracketed_paste: Cell<bool>,
     keyboard_enhancement: Cell<bool>,
     mouse: Cell<Option<Motion>>,
+    /// Set from a synchronized draw's begin mark until its end mark is tried. A
+    /// draw block suspended in a fiber never gets that far.
+    update_open: Cell<bool>,
+    /// Whether a draw or `hide_cursor` left the cursor hidden. ratatui does not
+    /// say, and its terminal writes as it is dropped only then.
+    cursor_hidden: Cell<bool>,
 }
 
 /// Switches a terminal mode: queues `command` unless `mode` already is `on`, then
@@ -410,11 +420,12 @@ fn run_draw<B>(
     ruby: &Ruby,
     generation: &Arc<AtomicU64>,
     block_result: &mut Result<(), Error>,
-) -> Result<(), String>
+) -> Result<bool, String>
 where
     B: Backend,
     B::Error: core::fmt::Debug,
 {
+    let cursor_placed = Arc::new(AtomicBool::new(false));
     terminal
         .draw(|frame| {
             let rframe = RFrame {
@@ -422,12 +433,13 @@ where
                 created_gen: generation.load(Ordering::SeqCst),
                 gen: generation.clone(),
                 fiber: ruby.fiber_current().as_value().into(),
+                cursor_placed: cursor_placed.clone(),
             };
             *block_result = ruby.yield_value::<RFrame, Value>(rframe).map(|_| ());
             generation.fetch_add(1, Ordering::SeqCst);
         })
         .map_err(|error| format!("{error:?}"))?;
-    Ok(())
+    Ok(cursor_placed.load(Ordering::SeqCst))
 }
 
 impl RTerminal {
@@ -446,6 +458,8 @@ impl RTerminal {
             bracketed_paste: Cell::new(false),
             keyboard_enhancement: Cell::new(false),
             mouse: Cell::new(None),
+            update_open: Cell::new(false),
+            cursor_hidden: Cell::new(false),
         })
     }
 
@@ -461,6 +475,8 @@ impl RTerminal {
             bracketed_paste: Cell::new(false),
             keyboard_enhancement: Cell::new(false),
             mouse: Cell::new(None),
+            update_open: Cell::new(false),
+            cursor_hidden: Cell::new(false),
         })
     }
 
@@ -508,6 +524,7 @@ impl RTerminal {
                 // A test terminal has no screen to hold back, so only this one
                 // is marked.
                 TerminalKind::Crossterm(terminal) if synchronized => {
+                    rb_self.update_open.set(true);
                     let drawn = execute!(stdout(), BeginSynchronizedUpdate)
                         .map_err(|error| format!("{error:?}"))
                         .and_then(|()| {
@@ -516,6 +533,7 @@ impl RTerminal {
                     // Sent whatever failed before it: a terminal left inside an
                     // update keeps showing the old screen.
                     end_mark = execute!(stdout(), EndSynchronizedUpdate);
+                    rb_self.update_open.set(false);
                     drawn
                 }
                 TerminalKind::Crossterm(terminal) => {
@@ -527,6 +545,8 @@ impl RTerminal {
             }
         };
 
+        // A draw that failed may have hidden the cursor before it did.
+        rb_self.cursor_hidden.set(!matches!(outcome, Ok(true)));
         outcome.map_err(|message| Error::new(ruby.exception_runtime_error(), message))?;
         // A failed end mark is reported last, so it never replaces what the
         // drawing or the block raised.
@@ -559,7 +579,9 @@ impl RTerminal {
             TerminalKind::Crossterm(terminal) => terminal.hide_cursor().map_err(|e| format!("{e:?}")),
             TerminalKind::Test(terminal) => terminal.hide_cursor().map_err(|e| format!("{e:?}")),
         }
-        .map_err(|message| Error::new(ruby.exception_runtime_error(), message))
+        .map_err(|message| Error::new(ruby.exception_runtime_error(), message))?;
+        rb_self.cursor_hidden.set(true);
+        Ok(())
     }
 
     fn show_cursor(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
@@ -568,7 +590,9 @@ impl RTerminal {
             TerminalKind::Crossterm(terminal) => terminal.show_cursor().map_err(|e| format!("{e:?}")),
             TerminalKind::Test(terminal) => terminal.show_cursor().map_err(|e| format!("{e:?}")),
         }
-        .map_err(|message| Error::new(ruby.exception_runtime_error(), message))
+        .map_err(|message| Error::new(ruby.exception_runtime_error(), message))?;
+        rb_self.cursor_hidden.set(false);
+        Ok(())
     }
 
     fn snapshot<T>(&self, ruby: &Ruby, method: &str, read: impl FnOnce(&ratatui::buffer::Buffer) -> T) -> Result<T, Error> {
@@ -708,23 +732,38 @@ impl RTerminal {
         // Held to the end, so that nothing else uses the terminal while the GVL
         // is released.
         let inner = self.inner.try_borrow_mut().map_err(|_| self.busy().to_owned())?;
-        let mut interrupted = Ok(());
-        if matches!(&*inner, TerminalKind::Crossterm(_)) {
-            let _closing = Closing::begin();
-            self.closing.set(true);
-            // The keyboard flag stack belongs to the alternate screen, so modes go off first.
-            let reporting = self.mouse.get().is_some();
-            let modes = self.disable_modes();
-            let reports = if reporting && modes.is_ok() {
-                discard_reports(ruby).map(|raised| interrupted = raised)
-            } else {
-                Ok(())
-            };
-            let screen = ratatui::try_restore();
-            self.closing.set(false);
-            modes.and(reports).and(screen).map_err(|error| error.to_string())?;
-        }
+        let interrupted = if matches!(&*inner, TerminalKind::Crossterm(_)) {
+            self.give_back_screen(ruby)?
+        } else {
+            Ok(())
+        };
         self.closed.set(true);
+        Ok(interrupted)
+    }
+
+    /// Turns the modes off and leaves the alternate screen and raw mode.
+    /// ratatui's terminal is not touched.
+    fn give_back_screen(&self, ruby: Option<&Ruby>) -> Result<Result<(), Error>, String> {
+        let _closing = Closing::begin();
+        self.closing.set(true);
+        // An open update ends first: the terminal shows nothing new inside one.
+        let update = if self.update_open.get() {
+            execute!(stdout(), EndSynchronizedUpdate)
+        } else {
+            Ok(())
+        };
+        // The keyboard flag stack belongs to the alternate screen, so modes go off first.
+        let reporting = self.mouse.get().is_some();
+        let modes = self.disable_modes();
+        let mut interrupted = Ok(());
+        let reports = if reporting && modes.is_ok() {
+            discard_reports(ruby).map(|raised| interrupted = raised)
+        } else {
+            Ok(())
+        };
+        let screen = ratatui::try_restore();
+        self.closing.set(false);
+        update.and(modes).and(reports).and(screen).map_err(|error| error.to_string())?;
         Ok(interrupted)
     }
 
@@ -745,20 +784,35 @@ impl RTerminal {
 
 impl Drop for RTerminal {
     fn drop(&mut self) {
-        // ratatui's terminal writes to the screen as it is dropped, to show a
-        // hidden cursor. In a forked child it is leaked instead.
-        if self.in_a_forked_child() {
-            let inner = self.inner.get_mut();
-            let Ok(dummy) = Terminal::new(TestBackend::new(1, 1));
-            std::mem::forget(std::mem::replace(inner, TerminalKind::Test(dummy)));
-            return;
+        if !self.in_a_forked_child() {
+            // A test terminal has no screen to give back.
+            if self.owner.is_some() && !self.closed.get() {
+                // Without borrowing the terminal: a draw block can still hold it,
+                // suspended in a fiber, when Ruby frees it. Such a block is never
+                // resumed. Drop can run during garbage collection, so the GVL stays
+                // held.
+                if let Err(message) = self.give_back_screen(None) {
+                    // Not eprintln!: it panics when stderr is the terminal that just
+                    // failed, and a panic in drop aborts. There is nowhere else to
+                    // report.
+                    let _ = writeln!(io::stderr(), "ratatui-rb: terminal restore failed: {message}");
+                }
+            }
+            // ratatui's terminal shows a hidden cursor as it is dropped, closed or
+            // not, and reports a failure with eprintln!. Once the cursor is shown
+            // here, that drop writes nothing.
+            let shown = match self.inner.get_mut() {
+                TerminalKind::Crossterm(terminal) if self.cursor_hidden.get() => terminal.show_cursor().is_ok(),
+                _ => true,
+            };
+            if shown {
+                return;
+            }
         }
-        // Drop can run during garbage collection, so the GVL stays held.
-        if let Err(message) = self.restore(None) {
-            // Not eprintln!: it panics when stderr is the terminal that just
-            // failed, and a panic in drop aborts. There is nowhere else to report.
-            let _ = writeln!(io::stderr(), "ratatui-rb: terminal restore failed: {message}");
-        }
+        // Leaked: dropping it would write to a screen that belongs to another
+        // process or is gone.
+        let Ok(dummy) = Terminal::new(TestBackend::new(1, 1));
+        std::mem::forget(std::mem::replace(self.inner.get_mut(), TerminalKind::Test(dummy)));
     }
 }
 
