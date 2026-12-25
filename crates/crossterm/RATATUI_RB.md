@@ -21,7 +21,10 @@ release.
 - Every other `ESC [ ?` sequence without a parser ends at its final byte
   (0x40 to 0x7E) and is dropped. So does `ESC [ ? u`, which has no flags.
 - `ESC [ >` sequences end at their final byte and are dropped. Before, the parser
-  gave up at `>` and read the rest as typed keys.
+  gave up at `>` and read the rest as typed keys. The limit: typed input looks the
+  same, so after Alt+[ and then `>`, every byte from 0x20 to 0x3F, and the byte
+  that ends the sequence, is taken as part of it (`Alt+[ > space / h i` gives only
+  `i`).
 - A byte that no such sequence can hold (outside 0x20 to 0x7E), such as Ctrl+C,
   ends it and is read as input of its own.
 

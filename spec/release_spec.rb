@@ -112,6 +112,17 @@ RSpec.describe "Source gem release" do
     expect(steps.filter_map { |step| step["run"] }).to include("ruby script/check_crossterm.rb")
   end
 
+  it "names the files of the crate folder that the published crate does not have" do
+    require_relative "../script/check_crossterm"
+    Dir.mktmpdir do |folder|
+      FileUtils.mkdir_p("#{folder}/src")
+      %w[LICENSE RATATUI_RB.md ratatui-rb.patch src/lib.rs src/extra.rs .hidden README.md].each do |name|
+        File.write("#{folder}/#{name}", name)
+      end
+      expect(CrosstermCheck.strays(folder, %w[LICENSE src/lib.rs])).to eq(%w[.hidden README.md src/extra.rs])
+    end
+  end
+
   it "links the packaged documentation and includes native build inputs" do
     spec = Gem::Specification.load("ratatui-rb.gemspec")
     expect(spec.metadata["documentation_uri"]).to eq("#{spec.homepage}/tree/main/docs")

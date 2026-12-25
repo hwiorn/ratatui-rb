@@ -256,7 +256,10 @@ $stdout.flush
 sequences sends nothing. Windows sends no such event.
 
 Other private sequences from the terminal (`ESC [ ?` or `ESC [ >` up to the
-final byte) that have no event are dropped. OSC, DCS and APC answers, such as
+final byte) that have no event are dropped. Typed input can look like one: after
+Alt+[ and then `>`, every byte from 0x20 to 0x3F (space, digits and most
+punctuation), and the byte that ends the sequence, is taken as part of it
+(`Alt+[ > space / h i` gives only `i`). OSC, DCS and APC answers, such as
 the reply to a background colour query (`ESC ] 11 ; ? BEL`), are not parsed: they
 arrive as key events, starting with a key held with Alt.
 

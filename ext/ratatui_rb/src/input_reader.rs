@@ -10,8 +10,8 @@
 //!
 //! Without a controlling terminal there is nothing to open, and a terminal on
 //! stdin that is not the controlling one is the one to read. In both cases
-//! crossterm reads stdin in blocking mode and a half-received sequence can
-//! outlast a timeout.
+//! crossterm reads stdin in blocking mode, and a half-received sequence, or a
+//! complete one that it drops and so gives no event, can outlast a timeout.
 
 #[cfg(unix)]
 pub(crate) use unix::{prepare, reads_without_blocking, Answer};

@@ -25,6 +25,8 @@ module CrosstermCheck
   PATCH = File.join(CRATE, "ratatui-rb.patch")
   # What the gem carries of the published crate.
   PARTS = %w[Cargo.toml LICENSE src].freeze
+  # The files of the folder that are this gem's own.
+  NOTES = %w[RATATUI_RB.md ratatui-rb.patch].freeze
   # The caller's git settings must not change how the diff reads.
   GIT_ENV = { "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_NOSYSTEM" => "1" }.freeze
   GIT_DIFF = %w[git diff --no-index --no-color --no-ext-diff --no-textconv --no-renames
@@ -48,9 +50,11 @@ module CrosstermCheck
     response.body
   end
 
-  # Writes the carried parts of the published crate under `directory`.
+  # Writes the carried parts of the published crate under `directory` and returns
+  # their names.
   def self.unpack(bytes, directory)
     prefix = "crossterm-#{VERSION}/"
+    names = []
     Gem::Package::TarReader.new(Zlib::GzipReader.new(StringIO.new(bytes))) do |tar|
       tar.each do |entry|
         name = entry.full_name.delete_prefix(prefix)
@@ -59,15 +63,27 @@ module CrosstermCheck
         path = File.join(directory, name)
         FileUtils.mkdir_p(File.dirname(path))
         File.binwrite(path, entry.read)
+        names << name
       end
     end
+    names
+  end
+
+  # The files under `folder` that are neither among `published` nor this gem's
+  # own: the diff does not look at them, or would take them in as a change.
+  def self.strays(folder, published)
+    files = Dir.glob("**/*", File::FNM_DOTMATCH, base: folder).select { |name| File.file?(File.join(folder, name)) }
+    (files - published - NOTES).sort
   end
 
   # The changes from the published crate to the carried one, as a patch that
   # `git apply` takes in the published crate's folder.
   def self.changes
     Dir.mktmpdir do |directory|
-      unpack(published, File.join(directory, "a"))
+      names = unpack(published, File.join(directory, "a"))
+      extra = strays(CRATE, names)
+      raise "crates/crossterm has files that crossterm #{VERSION} does not: #{extra.join(', ')}" unless extra.empty?
+
       FileUtils.mkdir(File.join(directory, "b"))
       PARTS.each { |part| FileUtils.cp_r(File.join(CRATE, part), File.join(directory, "b", part)) }
       output, errors, status = Open3.capture3(GIT_ENV, *GIT_DIFF, "a", "b", chdir: directory, binmode: true)
