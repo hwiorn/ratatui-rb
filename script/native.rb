@@ -60,7 +60,7 @@ module Native
     spec.required_ruby_version = [">= #{versions.first}", "< #{versions.last.succ}"]
     spec.extensions = []
     spec.dependencies.clear
-    spec.files = spec.files.grep(%r{\A(lib/|sig/|docs/|README.md|LICENSE)})
+    spec.files = spec.files.grep(%r{\A(lib/|sig/|docs/|README.md|LICENSE|THIRD_PARTY_LICENSES)})
     output = Dir.pwd
     Dir.mktmpdir do |stage|
       spec.files.each do |file|

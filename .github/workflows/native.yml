@@ -194,8 +194,35 @@ jobs:
           gem install --local --no-document ./*.gem
           ruby script/verify_native.rb
 
+  # The source gem is built once, here, so that what is installed and checked is
+  # what the release job publishes.
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - run: rustup default stable
+      - name: Build, install and check the source gem
+        run: |
+          gem build ratatui-rb.gemspec --strict
+          cp ratatui-rb-*.gem script/verify_native.rb "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          export GEM_HOME="$RUNNER_TEMP/clean-gems" GEM_PATH="$RUNNER_TEMP/clean-gems"
+          gem install ./ratatui-rb-*.gem
+          ruby verify_native.rb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gem-source
+          path: 'ratatui-rb-*.gem'
+          if-no-files-found: error
+
   release:
-    needs: [compile, package, verify]
+    needs: [compile, package, verify, source]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -220,7 +247,6 @@ jobs:
         run: |
           test "$GITHUB_REF_NAME" = "v$(ruby -r ./lib/ratatui/version -e 'print Ratatui::VERSION')"
           test "$(find debug -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 36
-          gem build ratatui-rb.gemspec --strict --output "dist/ratatui-rb-${GITHUB_REF_NAME#v}.gem"
           tar -czf "dist/ratatui-rb-${GITHUB_REF_NAME#v}-symbols.tar.gz" -C debug .
           cd dist
           test "$(ls -1 *.gem | wc -l)" -eq 10

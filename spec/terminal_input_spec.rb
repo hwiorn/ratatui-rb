@@ -53,7 +53,7 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
       expect(events.first.fetch(:text) == text).to be(true)
     end
 
-    it "delivers 1 MB of text within one second" do
+    it "delivers 1 MB of text within one second", :native_speed do
       size = 1_048_576
       elapsed, type, bytesize = pty_eval(<<~RUBY, input: pasted("a" * size))
         terminal = Ratatui::Terminal.new

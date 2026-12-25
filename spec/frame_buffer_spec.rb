@@ -108,7 +108,7 @@ RSpec.describe "Ratatui::Frame cells" do
     expect_outside_draw(escaped)
   end
 
-  it "changes 80 cells of a 120x40 screen within 1 ms" do
+  it "changes 80 cells of a 120x40 screen within 1 ms", :native_speed do
     screen = Ratatui::Terminal.test(120, 40)
     style = red_text
     seconds = Array.new(21) do

@@ -15,6 +15,21 @@ RSpec.describe "RubyGems publication" do
     expect(publish.fetch("steps").map { |s| s["uses"] }.compact.join).to include("rubygems/configure-rubygems-credentials@")
   end
 
+  it "installs and checks the source gem before anything is released" do
+    jobs = YAML.safe_load_file(".github/workflows/native.yml").fetch("jobs")
+    steps = jobs.fetch("source").fetch("steps")
+    script = steps.filter_map { |s| s["run"] }.join("\n")
+    expect(script).to include("gem build ratatui-rb.gemspec --strict", "gem install ./ratatui-rb-",
+                              "script/verify_native.rb")
+    upload = steps.find { |s| s["uses"]&.start_with?("actions/upload-artifact@") }
+    expect(upload.dig("with", "name")).to eq("gem-source")
+
+    # What is released is the file that was installed, not another build of it.
+    release = jobs.fetch("release")
+    expect(release.fetch("needs")).to include("source")
+    expect(release.fetch("steps").filter_map { |s| s["run"] }.join).not_to include("gem build")
+  end
+
   it "skips exact uploads and rejects remote conflicts or local tampering" do
     require_relative "../script/publish"
     Dir.mktmpdir do |dir|

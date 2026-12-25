@@ -1,0 +1,5 @@
+# ratatui-rb 마우스 입력 requirements
+# 원장: docs/requirements/2026-12-25-ratatui-rb-mouse.ledger.json
+
+# REQ-RTUI-10
+default mouse-capture: 터미널이 열려 있다 AND terminal.enable_mouse(motion: :drag)를 부르고 나중에 close한다 → 누르기, 끌기, 휠이 이벤트로 들어오고 닫으면 마우스 모드가 꺼지며 늦게 온 신호가 셸에 찍히지 않는다

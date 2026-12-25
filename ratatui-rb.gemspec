@@ -31,6 +31,7 @@ Gem::Specification.new do |spec|
     "sig/**/*.rbs",
     "docs/**/*.md",
     "LICENSE",
+    "THIRD_PARTY_LICENSES",
     "README.md"
   ]
   spec.require_paths = ["lib"]
