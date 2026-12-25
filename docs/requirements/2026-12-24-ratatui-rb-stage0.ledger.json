@@ -706,9 +706,9 @@
             "kind": "test",
             "ref": "spec/terminal_mouse_spec.rb",
             "cases": [
-              "motion: :drag",
-              "motion: :all",
-              "잘못된 motion 값"
+              "motion: :drag -> turns drag reporting on and off again on close, and writes nothing else",
+              "motion: :all -> asks for movement without a button only with motion: :all",
+              "잘못된 motion 값 -> rejects a motion it does not know, and other arguments"
             ]
           }
         },
@@ -718,11 +718,11 @@
             "kind": "test",
             "ref": "spec/terminal_mouse_spec.rb",
             "cases": [
-              "켠 채로 다시 켬",
-              "motion을 바꿈",
-              "켜지 않고 close",
-              "닫은 뒤 다시 엶",
-              "예외로 끝난 프로그램"
+              "켠 채로 다시 켬 -> writes nothing when enabled again the same way",
+              "motion을 바꿈 -> ends in the last motion asked for, with nothing left on",
+              "켜지 않고 close -> neither asks nor reads when the mouse was not on",
+              "닫은 뒤 다시 엶 -> turns the mouse on and off with each terminal of a suspend and reopen",
+              "예외로 끝난 프로그램 -> turns the mouse off when the program ends in an exception"
             ]
           }
         },
@@ -743,7 +743,7 @@
             "kind": "test",
             "ref": "spec/terminal_mouse_spec.rb",
             "cases": [
-              "닫는 중에 도착한 마우스 신호를 버림"
+              "닫는 중에 도착한 마우스 신호를 버림 -> discards what is on its way when it turns the mouse off"
             ]
           }
         },
@@ -823,6 +823,12 @@
       "approval": "SPECCHG-20261224-TEST-NAMES",
       "ids": [
         "REQ-RTUI-8"
+      ]
+    },
+    {
+      "approval": "SPECCHG-20261224-TEST-NAMES",
+      "ids": [
+        "REQ-RTUI-10"
       ]
     }
   ]
