@@ -731,9 +731,16 @@ impl RTerminal {
         }
         // Held to the end, so that nothing else uses the terminal while the GVL
         // is released.
-        let inner = self.inner.try_borrow_mut().map_err(|_| self.busy().to_owned())?;
-        let interrupted = if matches!(&*inner, TerminalKind::Crossterm(_)) {
-            self.give_back_screen(ruby)?
+        let mut inner = self.inner.try_borrow_mut().map_err(|_| self.busy().to_owned())?;
+        let interrupted = if let TerminalKind::Crossterm(terminal) = &mut *inner {
+            let restored = self.give_back_screen(ruby);
+            // Shown here, ahead of what the program prints next. A failure does not
+            // replace the error of `restored`: `drop` tries again, and keeps a
+            // terminal that cannot show the cursor away from ratatui's own report.
+            if self.cursor_hidden.get() && terminal.show_cursor().is_ok() {
+                self.cursor_hidden.set(false);
+            }
+            restored?
         } else {
             Ok(())
         };

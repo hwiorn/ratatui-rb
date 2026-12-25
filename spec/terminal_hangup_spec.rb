@@ -224,6 +224,11 @@ RSpec.describe "Ratatui::Terminal freeing the cursor", skip: (Gem.win_platform? 
     end
   end
 
+  it "shows the cursor in close, before anything the program prints next" do
+    body = "t.draw { |f| f.area }\nt.close\n$stdout.write('PROMPT')\n$stdout.flush"
+    expect(after_leaving(body)).to eq("#{show}PROMPT")
+  end
+
   {
     "nothing was drawn" => "",
     "the last draw placed the cursor" => "t.draw { |f| f.area }; t.draw { |f| f.set_cursor_position(1, 1) }",

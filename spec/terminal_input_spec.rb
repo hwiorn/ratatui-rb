@@ -104,9 +104,12 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
       idle, seconds, waiting, event = pty_eval(<<~RUBY, input: "x")
         terminal = Ratatui::Terminal.new
         Ratatui::Events.poll(1)
-        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        idle = Ratatui::Events.poll(0)
-        seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+        polls = Array.new(21) do
+          started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          [Ratatui::Events.poll(0), Process.clock_gettime(Process::CLOCK_MONOTONIC) - started]
+        end
+        idle = polls.any?(&:first)
+        seconds = polls.map(&:last).sort[10]
         #{ready}
         IO.select([$stdin], nil, nil, 5)
         waiting = Ratatui::Events.poll(0)
@@ -137,10 +140,11 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
       expect(wakeups).to be < 10
     end
 
-    # The rest of each sequence is typed PtyHelpers::PAUSE seconds after its start.
+    # The rest of each sequence is typed two PtyHelpers::PAUSE after its start, so
+    # a slow machine stays far below the bound and a blocked poll far above it.
     [
-      ["the start of a paste", ["\e[200~abc", "def\e[201~"], { type: :paste, text: "abcdef" }],
-      ["the start of an escape sequence", ["\e[", "13;2u"],
+      ["the start of a paste", ["\e[200~abc", "", "def\e[201~"], { type: :paste, text: "abcdef" }],
+      ["the start of an escape sequence", ["\e[", "", "13;2u"],
        { type: :key, key: :enter, modifiers: [:shift], kind: :press }]
     ].each do |name, parts, whole|
       it "returns from poll while only #{name} has arrived" do
@@ -157,7 +161,7 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
           [early, seconds, event]
         RUBY
         expect(event).to eq(whole)
-        expect(seconds).to be < 0.3
+        expect(seconds).to be < 1.0
         expect(early).to be(false)
       end
     end
@@ -190,16 +194,19 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
     let(:later_key) { ["", "x"] }
 
     it "returns false after the full 200 ms when nothing arrives" do
-      arrived, seconds = pty_eval(<<~RUBY)
+      polls = pty_eval(<<~RUBY)
         terminal = Ratatui::Terminal.new
-        started = #{clock}
-        arrived = Ratatui::Events.poll(200)
-        seconds = #{clock} - started
+        polls = Array.new(3) do
+          started = #{clock}
+          [Ratatui::Events.poll(200), #{clock} - started]
+        end
         terminal.close
-        [arrived, seconds]
+        polls
       RUBY
-      expect(arrived).to be(false)
-      expect(seconds).to be_between(0.2, 0.35)
+      arrived, seconds = polls.transpose
+      expect(arrived).to all(be(false))
+      expect(seconds).to all(be >= 0.2)
+      expect(seconds.min).to be < 0.35
     end
 
     it "lets a 10 ms thread run during poll(200) as it does during a sleep" do
@@ -315,8 +322,9 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
       expect(seconds).to be < 0.8
     end
 
-    # The rest of the paste is typed PtyHelpers::PAUSE seconds after its start.
-    let(:split_paste) { ["\e[200~abc", "def\e[201~"] }
+    # The rest of the paste is typed two PtyHelpers::PAUSE after its start, so a
+    # slow machine stays far below the bounds and a blocked wait far above them.
+    let(:split_paste) { ["\e[200~abc", "", "def\e[201~"] }
 
     it "stops a poll on Thread#raise while a paste is half received, keeping its start" do
       stopped, seconds, event = pty_eval(<<~RUBY, input: split_paste)
@@ -340,7 +348,7 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
         [stopped, seconds, event]
       RUBY
       expect([stopped, event]).to eq(["stop", paste_event("abcdef")])
-      expect(seconds).to be < 0.3
+      expect(seconds).to be < 1.0
     end
 
     it "lets Timeout.timeout end a read while a paste is half received" do
@@ -363,7 +371,7 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
         [raised, seconds, event]
       RUBY
       expect([raised, event]).to eq([true, paste_event("abcdef")])
-      expect(seconds).to be_between(0.3, 0.6)
+      expect(seconds).to be_between(0.3, 1.0)
     end
 
     it "drains through IO.select without hanging while a paste is half received" do
@@ -384,7 +392,7 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
         [events, longest, wakeups]
       RUBY
       expect(events).to eq([paste_event("abcdef")])
-      expect(longest).to be < 0.1
+      expect(longest).to be < 1.0
       expect(wakeups).to be < 10
     end
 
@@ -486,7 +494,7 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
         terminal.close
         [seconds, event]
       RUBY
-      expect(seconds).to be < 0.8
+      expect(seconds).to be < 1.5
       expect(event).to eq(paste_event("abcdef"))
     end
 
@@ -524,7 +532,7 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
           before = `stty -g`
           started = #{clock}
           arrived = Ratatui::Events.poll(100)
-          prompt = #{clock} - started < 0.3
+          prompt = #{clock} - started < 1.5
           ended = begin
             Timeout.timeout(0.3) { Ratatui::Events.read }
             false

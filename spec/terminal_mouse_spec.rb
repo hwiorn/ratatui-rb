@@ -516,6 +516,6 @@ RSpec.describe "Ratatui::Terminal mouse modes", skip: (Gem.win_platform? && "nee
       print "same=\#{same}"
     RUBY
     expect(out[/FORK;(.*)JOINED;/m, 1]).to eq("")
-    expect(out).to include("JOINED;#{drag_off}#{question}#{leave}same=true")
+    expect(out).to include("JOINED;#{drag_off}#{question}#{leave}\e[?25hsame=true")
   end
 end
