@@ -1,0 +1,89 @@
+{
+  "schema_version": 2,
+  "topic": "esc-042: waiting Esc presses are separate keys",
+  "source": "docs/plans/esc-042.md",
+  "requirements": [
+    {
+      "id": "REQ-ESC-1",
+      "title": "Each waiting Esc press is its own key, and Alt combinations stay",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/plans/esc-042.md#design",
+      "observation": {
+        "given": "keys wait in the terminal while the program is busy",
+        "when": "the waiting bytes are read",
+        "then": "every Esc press is one Esc key, a sequence after it stays one key, and ESC with a letter or slash stays that key with Alt"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "cases": [
+              "\\e\\e",
+              "\\e\\e\\e",
+              "\\e\\e[A",
+              "\\e\\eOA",
+              "\\e\\ea",
+              "\\ea",
+              "\\e/"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "cases": [
+              "second escape starts the next sequence after the first Esc is given",
+              "third escape waiting after two presses"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The parser change calls no external service, file or device of its own."
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "cases": [
+              "\\e\\e\\e repeated escapes from the terminal",
+              "\\e\\e[A escape before a control sequence"
+            ]
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "One two-byte comparison per input byte on a buffer already held."
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The result is the key events themselves; the library keeps no log."
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_input_spec.rb",
+            "depth": "e2e",
+            "environment": "built native extension reading a pseudo terminal"
+          }
+        }
+      ]
+    }
+  ]
+}

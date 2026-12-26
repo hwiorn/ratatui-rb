@@ -8,6 +8,14 @@
       "updated_at": "2026-12-25T06:11:54Z",
       "writer_action": "apply",
       "approval": "SPECCHG-20261224-TEST-NAMES"
+    },
+    "docs/requirements/esc-042.ledger.json": {
+      "bytes": 2657,
+      "kind": "ledger",
+      "sha256": "2961d66d917d1b752b38ba0d31fbb68eaba58743e490a2dc32bedf0dc1073611",
+      "updated_at": "2026-12-26T14:10:42Z",
+      "writer_action": "apply",
+      "approval": null
     }
   }
 }
