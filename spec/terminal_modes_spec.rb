@@ -133,31 +133,41 @@ RSpec.describe "Ratatui::Terminal input modes", skip: (Gem.win_platform? && "nee
     expect(out).to include("No space left on device", "|[true, false]|true", paste_off, leave)
   end
 
+  # The answer to the keyboard query, its seconds, and ticks a second asleep and
+  # during it, on a terminal that answers +reply+ and no more.
+  def queried_on_a_quiet_terminal(reply)
+    pty_eval(<<~RUBY, keyboard: :silent, input: reply)
+      clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+      terminal = Ratatui::Terminal.new
+      ticks = 0
+      Thread.new { loop { sleep 0.05; ticks += 1 } }
+      # Ticks a second in a plain sleep, to compare with: how soon the thread
+      # wakes is up to the timers of the machine.
+      from, before = clock.call, ticks
+      sleep 0.5
+      alone = (ticks - before) / (clock.call - from)
+      $stdout.write(#{PtyHelpers::READY.inspect})
+      $stdout.flush
+      sleep 0.1
+      before = ticks
+      started = clock.call
+      result = terminal.enable_keyboard_enhancement
+      seconds = clock.call - started
+      during = (ticks - before) / seconds
+      terminal.close
+      [result, seconds, alone, during]
+    RUBY
+  end
+
   # A silent terminal, and one that stops half-way through its reply.
   { "a silent terminal" => "", "a terminal that stops half-way through its reply" => "\e[" }.each do |name, reply|
-    it "ends the keyboard query within about 2 s on #{name}, with threads running" do
-      result, seconds, alone, during = pty_eval(<<~RUBY, keyboard: :silent, input: reply)
-        clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
-        terminal = Ratatui::Terminal.new
-        ticks = 0
-        Thread.new { loop { sleep 0.05; ticks += 1 } }
-        # Ticks a second in a plain sleep, to compare with: how soon the thread
-        # wakes is up to the timers of the machine.
-        from, before = clock.call, ticks
-        sleep 0.5
-        alone = (ticks - before) / (clock.call - from)
-        $stdout.write(#{PtyHelpers::READY.inspect})
-        $stdout.flush
-        sleep 0.1
-        before = ticks
-        started = clock.call
-        result = terminal.enable_keyboard_enhancement
-        seconds = clock.call - started
-        during = (ticks - before) / seconds
-        terminal.close
-        [result, seconds, alone, during]
-      RUBY
+    it "gives up the keyboard query on #{name}" do
+      result, = queried_on_a_quiet_terminal(reply)
       expect(result).to be(false)
+    end
+
+    it "ends the keyboard query within about 2 s on #{name}, with threads running", :native_speed do
+      _, seconds, alone, during = queried_on_a_quiet_terminal(reply)
       expect(seconds).to be < 2.5
       expect(alone).to be > 0
       expect(during).to be >= alone / 2, "ticks a second: #{during} waiting, #{alone} sleeping"

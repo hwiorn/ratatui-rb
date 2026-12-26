@@ -85,12 +85,19 @@ RSpec.describe "Source gem release" do
     end
   end
 
-  # Emulation is too slow for the time limits and changes what peak memory reads.
-  it "leaves the speed and memory examples out of the emulated ARM job only" do
-    steps = YAML.load_file(".github/workflows/native.yml").fetch("jobs").fetch("compile").fetch("steps")
-    expect(steps.filter_map { |step| step.dig("env", "SPEC_OPTS") }).to eq(
-      ["${{ matrix.target.platform == 'arm-linux-gnueabihf' && '--tag ~native_speed' || '' }}"]
+  # A shared runner's speed says nothing about the extension. Emulation also
+  # changes what peak memory reads.
+  it "leaves the speed examples out of every job, and the memory ones out of the emulated ARM job too" do
+    test = YAML.load_file(".github/workflows/ci.yml").fetch("jobs").fetch("test")
+    compile = YAML.load_file(".github/workflows/native.yml").fetch("jobs").fetch("compile")
+    emulated = "matrix.target.platform == 'arm-linux-gnueabihf'"
+    expect(test.fetch("env")).to include("SPEC_OPTS" => "--tag ~native_speed")
+    expect(compile.fetch("env")).to include(
+      "SPEC_OPTS" => "${{ #{emulated} && '--tag ~native_speed --tag ~native_memory' || '--tag ~native_speed' }}"
     )
+    # A step's own value would take the place of its job's.
+    steps = test.fetch("steps") + compile.fetch("steps")
+    expect(steps.filter_map { |step| step.dig("env", "SPEC_OPTS") }).to be_empty
     expect(File.read("script/container.sh")).to include("-e SPEC_OPTS")
   end
 

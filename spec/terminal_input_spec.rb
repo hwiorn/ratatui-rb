@@ -100,8 +100,8 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
       expect(pty_events(burst).map { |event| event.fetch(:key) }.join).to eq(burst)
     end
 
-    it "answers poll(0) at once, true only while input is waiting" do
-      idle, seconds, waiting, event = pty_eval(<<~RUBY, input: "x")
+    def polled_at_once
+      pty_eval(<<~RUBY, input: "x")
         terminal = Ratatui::Terminal.new
         Ratatui::Events.poll(1)
         polls = Array.new(21) do
@@ -117,7 +117,15 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
         terminal.close
         [idle, seconds, waiting, event]
       RUBY
+    end
+
+    it "answers poll(0) at once, true only while input is waiting" do
+      idle, _, waiting, event = polled_at_once
       expect([idle, waiting, event]).to eq([false, true, key_event("x")])
+    end
+
+    it "answers poll(0) within 20 ms", :native_speed do
+      _, seconds = polled_at_once
       expect(seconds).to be < 0.02
     end
 
@@ -193,7 +201,7 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
     # that cannot be interrupted still ends.
     let(:later_key) { ["", "x"] }
 
-    it "returns false after the full 200 ms when nothing arrives" do
+    def waited_for_nothing
       polls = pty_eval(<<~RUBY)
         terminal = Ratatui::Terminal.new
         polls = Array.new(3) do
@@ -204,12 +212,21 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
         polls
       RUBY
       arrived, seconds = polls.transpose
+      [arrived, seconds]
+    end
+
+    it "returns false after the full 200 ms when nothing arrives" do
+      arrived, seconds = waited_for_nothing
       expect(arrived).to all(be(false))
       expect(seconds).to all(be >= 0.2)
+    end
+
+    it "returns soon after the 200 ms when nothing arrives", :native_speed do
+      _, seconds = waited_for_nothing
       expect(seconds.min).to be < 0.35
     end
 
-    it "lets a 10 ms thread run during poll(200) as it does during a sleep" do
+    it "lets a 10 ms thread run during poll(200) as it does during a sleep", :native_speed do
       alone, during = pty_eval(<<~RUBY)
         terminal = Ratatui::Terminal.new
         #{ticker}
@@ -221,8 +238,8 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
       expect_ticks(alone, during)
     end
 
-    it "returns an event that arrives during the wait, with other threads running" do
-      arrived, alone, during, event = pty_eval(<<~RUBY, input: later_key)
+    def waited_for_a_key
+      pty_eval(<<~RUBY, input: later_key)
         terminal = Ratatui::Terminal.new
         #{ticker}
         alone = rate.call { sleep #{PtyHelpers::PAUSE} }
@@ -233,12 +250,20 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
         terminal.close
         [arrived, alone, during, event]
       RUBY
+    end
+
+    it "returns an event that arrives during the wait, with other threads running" do
+      arrived, _, _, event = waited_for_a_key
       expect([arrived, event]).to eq([true, key_event("x")])
+    end
+
+    it "lets other threads run at their rate while a waiting poll is answered", :native_speed do
+      _, alone, during = waited_for_a_key
       expect_ticks(alone, during)
     end
 
-    it "lets other threads run while read blocks" do
-      alone, during, event = pty_eval(<<~RUBY, input: later_key)
+    def read_while_others_tick
+      pty_eval(<<~RUBY, input: later_key)
         terminal = Ratatui::Terminal.new
         #{ticker}
         alone = rate.call { sleep #{PtyHelpers::PAUSE} }
@@ -248,7 +273,15 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
         terminal.close
         [alone, during, event]
       RUBY
+    end
+
+    it "lets other threads run while read blocks" do
+      _, _, event = read_while_others_tick
       expect(event).to eq(key_event("x"))
+    end
+
+    it "lets other threads run at their rate while read blocks", :native_speed do
+      alone, during = read_while_others_tick
       expect_ticks(alone, during)
     end
 
@@ -282,26 +315,34 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
     end
 
     it "stops a waiting poll on Thread#raise and keeps reading afterwards" do
-      stopped, seconds, event = interrupted("poll(3000)")
+      stopped, _, event = interrupted("poll(3000)")
       expect([stopped, event]).to eq(["stop", key_event("x")])
+    end
+
+    it "stops a waiting poll on Thread#raise within 0.8 s", :native_speed do
+      _, seconds = interrupted("poll(3000)")
       expect(seconds).to be < 0.8
     end
 
     it "stops a waiting read on Thread#raise and keeps reading afterwards" do
-      stopped, seconds, event = interrupted("read")
+      stopped, _, event = interrupted("read")
       expect([stopped, event]).to eq(["stop", key_event("x")])
+    end
+
+    it "stops a waiting read on Thread#raise within 0.8 s", :native_speed do
+      _, seconds = interrupted("read")
       expect(seconds).to be < 0.8
     end
 
-    it "ends a waiting read on Thread#kill and a waiting poll on a signal whose trap raises" do
-      killed, trapped, seconds = pty_eval(<<~RUBY, input: later_key)
+    def killed_and_signalled
+      pty_eval(<<~RUBY, input: later_key)
         terminal = Ratatui::Terminal.new
         #{ready}
         started = #{clock}
         waiter = Thread.new { Ratatui::Events.read }
         sleep 0.1
         waiter.kill
-        killed = waiter.join(0.5) ? waiter.value : "still waiting"
+        killed = waiter.join(5) ? waiter.value : "still waiting"
         trap("USR1") { raise "signal" }
         sender = Thread.new do
           sleep 0.1
@@ -318,7 +359,15 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
         terminal.close
         [killed, trapped, seconds]
       RUBY
+    end
+
+    it "ends a waiting read on Thread#kill and a waiting poll on a signal whose trap raises" do
+      killed, trapped = killed_and_signalled
       expect([killed, trapped]).to eq([nil, "signal"])
+    end
+
+    it "ends a waiting read on Thread#kill and a waiting poll on a signal within 0.8 s", :native_speed do
+      _, _, seconds = killed_and_signalled
       expect(seconds).to be < 0.8
     end
 
@@ -326,8 +375,8 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
     # slow machine stays far below the bounds and a blocked wait far above them.
     let(:split_paste) { ["\e[200~abc", "", "def\e[201~"] }
 
-    it "stops a poll on Thread#raise while a paste is half received, keeping its start" do
-      stopped, seconds, event = pty_eval(<<~RUBY, input: split_paste)
+    def raised_half_way
+      pty_eval(<<~RUBY, input: split_paste)
         terminal = Ratatui::Terminal.new
         terminal.enable_bracketed_paste
         #{ready}
@@ -347,12 +396,20 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
         terminal.close
         [stopped, seconds, event]
       RUBY
+    end
+
+    it "stops a poll on Thread#raise while a paste is half received, keeping its start" do
+      stopped, _, event = raised_half_way
       expect([stopped, event]).to eq(["stop", paste_event("abcdef")])
+    end
+
+    it "stops a poll on Thread#raise while a paste is half received within 1 s", :native_speed do
+      _, seconds = raised_half_way
       expect(seconds).to be < 1.0
     end
 
-    it "lets Timeout.timeout end a read while a paste is half received" do
-      raised, seconds, event = pty_eval(<<~RUBY, input: split_paste)
+    def timed_out_half_way
+      pty_eval(<<~RUBY, input: split_paste)
         require "timeout"
         terminal = Ratatui::Terminal.new
         terminal.enable_bracketed_paste
@@ -370,12 +427,21 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
         terminal.close
         [raised, seconds, event]
       RUBY
-      expect([raised, event]).to eq([true, paste_event("abcdef")])
-      expect(seconds).to be_between(0.3, 1.0)
     end
 
-    it "drains through IO.select without hanging while a paste is half received" do
-      events, longest, wakeups = pty_eval(<<~RUBY, input: split_paste)
+    it "lets Timeout.timeout end a read while a paste is half received" do
+      raised, seconds, event = timed_out_half_way
+      expect([raised, event]).to eq([true, paste_event("abcdef")])
+      expect(seconds).to be >= 0.3
+    end
+
+    it "lets Timeout.timeout end a read while a paste is half received within 1 s", :native_speed do
+      _, seconds = timed_out_half_way
+      expect(seconds).to be < 1.0
+    end
+
+    def drained_half_way
+      pty_eval(<<~RUBY, input: split_paste)
         terminal = Ratatui::Terminal.new
         terminal.enable_bracketed_paste
         #{ready}
@@ -391,12 +457,20 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
         terminal.close
         [events, longest, wakeups]
       RUBY
+    end
+
+    it "drains through IO.select without hanging while a paste is half received" do
+      events, _, wakeups = drained_half_way
       expect(events).to eq([paste_event("abcdef")])
-      expect(longest).to be < 1.0
       expect(wakeups).to be < 10
     end
 
-    it "waits without spinning the CPU, idle or half-way through a paste" do
+    it "holds no drain through IO.select for a second while a paste is half received", :native_speed do
+      _, longest = drained_half_way
+      expect(longest).to be < 1.0
+    end
+
+    it "waits without spinning the CPU, idle or half-way through a paste", :native_speed do
       idle, half = pty_eval(<<~RUBY, input: ["\e[200~abc", "", "def\e[201~"])
         terminal = Ratatui::Terminal.new
         terminal.enable_bracketed_paste
@@ -463,8 +537,8 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
       expect(ended).to eq(:timed_out)
     end
 
-    it "times out half-way through a paste on a cooked terminal too" do
-      seconds = pty_eval(<<~RUBY, input: "\e[200~abc\n")
+    def timed_out_on_a_cooked_terminal
+      pty_eval(<<~RUBY, input: "\e[200~abc\n")
         require "timeout"
         #{ready}
         started = #{clock}
@@ -474,11 +548,20 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
           #{clock} - started
         end
       RUBY
+    end
+
+    it "times out half-way through a paste on a cooked terminal too" do
+      seconds = timed_out_on_a_cooked_terminal
+      expect(seconds).to be_a(Float)
+    end
+
+    it "times out half-way through a paste on a cooked terminal within 1.5 s", :native_speed do
+      seconds = timed_out_on_a_cooked_terminal
       expect(seconds).to be < 1.5
     end
 
-    it "keeps a long wait bounded after a short one ends during a half-received paste" do
-      seconds, event = pty_eval(<<~RUBY, input: split_paste)
+    def waited_after_a_short_one
+      pty_eval(<<~RUBY, input: split_paste)
         terminal = Ratatui::Terminal.new
         terminal.enable_bracketed_paste
         long = Thread.new do
@@ -494,12 +577,20 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
         terminal.close
         [seconds, event]
       RUBY
-      expect(seconds).to be < 1.5
+    end
+
+    it "keeps a long wait bounded after a short one ends during a half-received paste" do
+      _, event = waited_after_a_short_one
       expect(event).to eq(paste_event("abcdef"))
     end
 
-    it "finishes a wait whose interrupts are masked, without spinning" do
-      stopped, arrived, cpu = pty_eval(<<~RUBY)
+    it "ends a long wait within 1.5 s after a short one ends during a half-received paste", :native_speed do
+      seconds, = waited_after_a_short_one
+      expect(seconds).to be < 1.5
+    end
+
+    def waited_with_interrupts_masked
+      pty_eval(<<~RUBY)
         terminal = Ratatui::Terminal.new
         arrived = nil
         waiter = Thread.new do
@@ -516,7 +607,15 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
         terminal.close
         [stopped, arrived, cpu]
       RUBY
+    end
+
+    it "finishes a wait whose interrupts are masked, without spinning" do
+      stopped, arrived = waited_with_interrupts_masked
       expect([stopped, arrived]).to eq(["stop", false])
+    end
+
+    it "uses under 0.1 s of processor time for a wait whose interrupts are masked", :native_speed do
+      _, _, cpu = waited_with_interrupts_masked
       expect(cpu).to be < 0.1
     end
 

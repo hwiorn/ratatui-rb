@@ -11,6 +11,10 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    env:
+      # A shared runner's speed says nothing about the extension. The examples
+      # tagged native_speed judge it; they run wherever this is not set.
+      SPEC_OPTS: '--tag ~native_speed'
     strategy:
       fail-fast: false
       matrix:

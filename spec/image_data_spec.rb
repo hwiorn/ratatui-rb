@@ -680,8 +680,9 @@ RSpec.describe "Ratatui::ImageData.fit" do
       expect(Integer(growth)).to be < 1024 * 1024
     end
 
-    # Examples tagged native_speed assert time or peak memory, so the emulated CI
-    # job leaves them out.
+    # Examples tagged native_memory assert peak memory, which an emulated CI job
+    # does not read as a machine does; those tagged native_speed assert time,
+    # which no shared runner does.
     def expect_refused_unread(bytes, reason)
       message, used, reserved = fit_in_child(bytes)
       expect(message).to match(reason)
@@ -689,34 +690,34 @@ RSpec.describe "Ratatui::ImageData.fit" do
       expect(reserved).to be < 256 * 1024
     end
 
-    it "refuses a PNG claiming 100000x100000 before using the memory", :native_speed, skip: no_peaks do
+    it "refuses a PNG claiming 100000x100000 before using the memory", :native_memory, skip: no_peaks do
       expect_refused_unread(claimed_png(100_000, 100_000), /100000x100000/)
     end
 
-    it "refuses a picture beyond 150 megapixels from its header", :native_speed, skip: no_peaks do
+    it "refuses a picture beyond 150 megapixels from its header", :native_memory, skip: no_peaks do
       expect_refused_unread(claimed_png(13_000, 12_000), /13000x12000/)
       expect_refused_unread(claimed_png(16_320, 12_240), /16320x12240/)
     end
 
     # 137 megapixels in three full colour planes: the decoder would hold 1.2 GB.
-    it "refuses a progressive JPEG whose decoding is estimated above 1 GB", :native_speed, skip: no_peaks do
+    it "refuses a progressive JPEG whose decoding is estimated above 1 GB", :native_memory, skip: no_peaks do
       header = jpeg_headers(12_500, 11_000, frame: 0xc2, spectral_end: 0) + "\xff\xd9".b
       expect_refused_unread(header, /12500x11000.*1 GB/)
     end
 
     # The decoder holds four bytes for each sample of such a picture: 1.3 GB.
-    it "refuses a JPEG of separate scans whose decoding is estimated above 1 GB", :native_speed, skip: no_peaks do
+    it "refuses a JPEG of separate scans whose decoding is estimated above 1 GB", :native_memory, skip: no_peaks do
       header = frame_headers(12_000, 9000, 3) + scan_header([1]) + "\xff\xd9".b
       expect_refused_unread(header, /12000x9000.*1 GB/)
     end
 
     # The canvas is within every limit, but the frame alone would be 1.6 GB.
-    it "refuses a GIF frame that needs more than the decoder may allocate", :native_speed, skip: no_peaks do
+    it "refuses a GIF frame that needs more than the decoder may allocate", :native_memory, skip: no_peaks do
       expect_refused_unread(gif(4, 4, frame: [20_000, 20_000]), /decode/i)
     end
 
     # 144 megapixels of 16 bit RGBA are 1.1 GB once decoded.
-    it "refuses pixels that need more than the decoder may allocate", :native_speed, skip: no_peaks do
+    it "refuses pixels that need more than the decoder may allocate", :native_memory, skip: no_peaks do
       expect_refused_unread(claimed_png(12_000, 12_000, depth: 16, color: 6), /\A(?!accepted)/)
     end
   end
@@ -752,14 +753,14 @@ RSpec.describe "Ratatui::ImageData.fit" do
     end
   end
 
-  describe "cost of large and long work", :native_speed do
-    it "reads a 108 megapixel phone photo in less than 1 GB", skip: no_peaks do
+  describe "cost of large and long work" do
+    it "reads a 108 megapixel phone photo in less than 1 GB", :native_memory, skip: no_peaks do
       message, used, = fit_in_child(jpeg(12_000, 9000) { |column, row| [column % 256, row % 256, 128] })
       expect(message).to eq("accepted 2000x1500")
       expect(used).to be < 1024 * 1024
     end
 
-    it "reads a 108 megapixel progressive photo of full colour planes within 1 GB", skip: no_peaks do
+    it "reads a 108 megapixel progressive photo of full colour planes within 1 GB", :native_memory, skip: no_peaks do
       bytes = jpeg(12_000, 9000, progressive: true) { |column, row| [column % 256, row % 256, 128] }
       message, used, = fit_in_child(bytes)
       expect(message).to eq("accepted 2000x1500")
@@ -768,7 +769,9 @@ RSpec.describe "Ratatui::ImageData.fit" do
 
     # Nothing meets a max_bytes of 1, so every size and quality step is tried. An
     # interrupt is seen long before the end only if the search looks between them.
-    it "stops between attempts when the thread is interrupted" do
+    # The seconds a search through every size and quality takes, and those from
+    # an interrupt of it to its end.
+    def interrupted_search
       stop = Class.new(StandardError)
       bytes = photo(4000, 3000)
       started = now
@@ -782,7 +785,16 @@ RSpec.describe "Ratatui::ImageData.fit" do
       asked = now
       worker.raise(stop)
       expect { worker.value }.to raise_error(stop)
-      expect(now - asked).to be < whole / 3
+      [whole, now - asked]
+    end
+
+    it "raises the interrupt of a thread that is searching for a size" do
+      interrupted_search
+    end
+
+    it "stops between attempts when the thread is interrupted", :native_speed do
+      whole, left = interrupted_search
+      expect(left).to be < whole / 3
     end
   end
 

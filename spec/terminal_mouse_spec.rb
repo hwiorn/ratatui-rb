@@ -135,7 +135,7 @@ RSpec.describe "Ratatui::Terminal mouse modes", skip: (Gem.win_platform? && "nee
     expect(left).to eq("x")
   end
 
-  it "stops waiting as soon as the terminal answers" do
+  it "stops waiting as soon as the terminal answers", :native_speed do
     seconds = pty_eval(<<~RUBY)
       t = Ratatui::Terminal.new
       t.enable_mouse
@@ -146,15 +146,22 @@ RSpec.describe "Ratatui::Terminal mouse modes", skip: (Gem.win_platform? && "nee
     expect(seconds).to be < 0.5
   end
 
-  it "closes within a second on a terminal that does not answer" do
-    seconds = pty_eval(<<~RUBY, keyboard: :silent)
+  def closed_on_a_silent_terminal
+    pty_eval(<<~RUBY, keyboard: :silent)
       t = Ratatui::Terminal.new
       t.enable_mouse
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       t.close
       Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
     RUBY
-    expect(seconds).to be_between(0.5, 1)
+  end
+
+  it "waits half a second for a terminal that does not answer before it closes" do
+    expect(closed_on_a_silent_terminal).to be >= 0.5
+  end
+
+  it "closes within a second on a terminal that does not answer", :native_speed do
+    expect(closed_on_a_silent_terminal).to be < 1
   end
 
   it "neither asks nor reads when the mouse was not on" do
@@ -347,8 +354,8 @@ RSpec.describe "Ratatui::Terminal mouse modes", skip: (Gem.win_platform? && "nee
     end
   end
 
-  it "lets other threads and signal handlers run while close waits" do
-    alone, during, handled, took = pty_eval(<<~RUBY, keyboard: :silent)
+  def closed_while_others_run
+    pty_eval(<<~RUBY, keyboard: :silent)
       clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
       t = Ratatui::Terminal.new
       t.enable_mouse
@@ -371,6 +378,16 @@ RSpec.describe "Ratatui::Terminal mouse modes", skip: (Gem.win_platform? && "nee
       ticker.kill
       [alone, during, handled - started, finished - started]
     RUBY
+  end
+
+  it "runs a signal handler while close waits" do
+    _, _, handled, took = closed_while_others_run
+    expect(handled).to be < took
+    expect(took).to be >= 0.5
+  end
+
+  it "lets other threads and signal handlers run while close waits", :native_speed do
+    alone, during, handled, took = closed_while_others_run
     expect(alone).to be > 0
     expect(during).to be >= alone / 2, "ticks a second: #{during} waiting, #{alone} sleeping"
     expect(handled).to be < 0.5

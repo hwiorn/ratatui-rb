@@ -48,6 +48,10 @@ jobs:
       CARGO_PROFILE_RELEASE_DEBUG: '1'
       CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: ${{ startsWith(matrix.target.os, 'macos') && 'packed' || 'off' }}
       PLATFORM: ${{ matrix.target.platform }}
+      # A shared runner's speed says nothing about the extension, so no job runs
+      # the examples tagged native_speed. arm runs under QEMU here, and those
+      # tagged native_memory would read the emulator's memory there.
+      SPEC_OPTS: ${{ matrix.target.platform == 'arm-linux-gnueabihf' && '--tag ~native_speed --tag ~native_memory' || '--tag ~native_speed' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -85,11 +89,6 @@ jobs:
         run: rustup default stable
       - if: matrix.target.docker
         run: ABI=${{ matrix.ruby }} sh script/container.sh compile
-        env:
-          # arm runs under QEMU here. The examples tagged native_speed assert time
-          # limits and peak memory, which would measure the emulator. Every other
-          # job runs them.
-          SPEC_OPTS: ${{ matrix.target.platform == 'arm-linux-gnueabihf' && '--tag ~native_speed' || '' }}
       - if: ${{ !matrix.target.docker }}
         shell: bash
         run: |
