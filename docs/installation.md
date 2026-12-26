@@ -62,8 +62,8 @@ ruby test.rb
 You should see output like:
 
 ```
-ratatui-rb 0.4.1 loaded successfully
-Native extension version: 0.4.1
+ratatui-rb 0.4.2 loaded successfully
+Native extension version: 0.4.2
 ```
 
 If you see an error, check [Troubleshooting](#troubleshooting) below.

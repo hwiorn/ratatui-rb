@@ -257,6 +257,14 @@ impl Parser {
             }
             self.buffer.push(*byte);
 
+            // Two escapes are two keys, or Esc before a sequence of its own:
+            // give the first and go on with the second.
+            if self.buffer == b"\x1B\x1B" {
+                let esc = crate::event::Event::Key(crate::event::KeyCode::Esc.into());
+                self.internal_events.push_back(InternalEvent::Event(esc));
+                self.buffer.pop();
+            }
+
             match parse_event(&self.buffer, more) {
                 Ok(Some(ie)) => {
                     self.internal_events.push_back(ie);

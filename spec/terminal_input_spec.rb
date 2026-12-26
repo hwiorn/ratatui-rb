@@ -655,6 +655,39 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
     end
   end
 
+  # Without the extended key protocol Esc is the single byte ESC, and each input
+  # here is written at once, as keys are that waited while the program was busy.
+  describe "Esc keys that wait together" do
+    it "reports two waiting Esc presses as two Esc keys" do
+      expect(pty_events("\e\e")).to eq([key_event(:esc)] * 2)
+    end
+
+    it "reports three waiting Esc presses as three Esc keys" do
+      expect(pty_events("\e\e\e")).to eq([key_event(:esc)] * 3)
+    end
+
+    it "reports Esc before Alt and a letter as Esc and that key with Alt" do
+      expect(pty_events("\e\ea")).to eq([key_event(:esc), key_event("a", :alt)])
+    end
+
+    { up: "\e[A", down: "\e[B", right: "\e[C", left: "\e[D" }.each do |arrow, sequence|
+      it "reports Esc before the #{arrow} arrow as Esc and the arrow" do
+        expect(pty_events("\e#{sequence}")).to eq([key_event(:esc), key_event(arrow)])
+      end
+    end
+
+    it "reports Esc before an arrow in application cursor form as Esc and the arrow" do
+      expect(pty_events("\e\eOA")).to eq([key_event(:esc), key_event(:up)])
+    end
+
+    # A terminal sends these very bytes for Alt and the key, so they stay Alt.
+    { "a letter" => "a", "a slash" => "/" }.each do |name, char|
+      it "reports ESC and #{name} as that key with Alt" do
+        expect(pty_events("\e#{char}")).to eq([key_event(char, :alt)])
+      end
+    end
+  end
+
   describe "Enter and Esc with keyboard enhancement" do
     def enhanced_events(input)
       pty_events(input, keyboard: :supported)

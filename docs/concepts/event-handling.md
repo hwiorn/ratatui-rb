@@ -67,6 +67,12 @@ Single characters and printable symbols are returned as strings (e.g., `"a"`, `"
 Special keys are returned as Symbols: `:enter`, `:esc`, `:backspace`, `:tab`, `:delete`, `:home`,
 `:end`, `:page_up`, `:page_down`, `:up`, `:down`, `:left`, `:right`, `:f1` through `:f12`, etc.
 
+Esc presses that wait while your program is busy arrive as one `:esc` each, and an arrow key
+pressed after them stays an arrow. A terminal without the extended key protocol sends Alt and a
+key as Esc followed by that key, so Esc and then `/` waiting together read as Alt+`/`. Such a
+terminal that sends two Esc bytes for Alt+Esc or Alt+arrow gives `:esc` and then the key.
+This holds since 0.4.2, and not on Windows.
+
 Handle keys by type and content:
 
 ```ruby

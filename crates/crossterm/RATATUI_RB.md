@@ -27,6 +27,12 @@ release.
   `i`).
 - A byte that no such sequence can hold (outside 0x20 to 0x7E), such as Ctrl+C,
   ends it and is read as input of its own.
+- Two waiting escapes give one Esc key, and the second starts the next input, so
+  `ESC ESC` is two Esc keys and `ESC ESC [ A` is Esc and Up. Before, `ESC ESC`
+  gave one Esc, and `ESC ESC [ A` gave Esc, `[` and Shift+A. `ESC` and then another
+  byte is still Alt and that key. The limit: a terminal that sends `ESC ESC` for
+  Alt+Esc or Alt+arrow gives Esc and then the key. `spec/terminal_input_spec.rb`
+  says what must still hold.
 
 Unchanged: OSC, DCS and APC sequences arrive as key events.
 

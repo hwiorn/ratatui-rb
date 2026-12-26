@@ -1,0 +1,1 @@
+default queued-escape: Consecutive Esc bytes are queued → Emit each standalone Esc and preserve following arrow sequences and ordinary Alt combinations.

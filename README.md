@@ -20,12 +20,12 @@ From a checkout:
 
 ```sh
 gem build ratatui-rb.gemspec --strict
-gem install ./ratatui-rb-0.4.1.gem
+gem install ./ratatui-rb-0.4.2.gem
 ruby -rratatui -e 'puts Ratatui.native_version'
 ```
 
 For the published gem, use `gem install ratatui-rb` or add
-`gem "ratatui-rb", "~> 0.4.1"` to your Gemfile and run `bundle install`.
+`gem "ratatui-rb", "~> 0.4.2"` to your Gemfile and run `bundle install`.
 
 ## Your first screen
 
@@ -206,6 +206,12 @@ when its colour scheme changes, and `Events.read` returns
 Before 0.4.1 such a report, or another `ESC [ ?` answer of the terminal that the
 input reader did not know, swallowed the keys typed after it, Ctrl+C included.
 The gem is built with the patched crossterm in `crates/crossterm`.
+
+### Waiting Esc presses (0.4.2)
+
+Esc pressed several times while the program is busy now reads as that many `:esc`
+keys, and an arrow after Esc stays an arrow. Before, two Esc bytes gave one Esc.
+See [event handling](docs/concepts/event-handling.md#key-events). Not on Windows.
 
 ### Synchronized drawing
 

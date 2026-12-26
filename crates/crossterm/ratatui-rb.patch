@@ -1,5 +1,5 @@
 diff --git a/src/event/source/unix/mio.rs b/src/event/source/unix/mio.rs
-index 1c6f9437b3c99707013cd00193c35fdb189d0987..728b6c4f09389fa5547612709b52dcca8621dc0f 100644
+index 1c6f9437b3c99707013cd00193c35fdb189d0987..f9b6f60d220318a498aeb5861ec2ff9143cfa242 100644
 --- a/src/event/source/unix/mio.rs
 +++ b/src/event/source/unix/mio.rs
 @@ -6,7 +6,10 @@ use signal_hook_mio::v1_0::Signals;
@@ -14,7 +14,7 @@ index 1c6f9437b3c99707013cd00193c35fdb189d0987..728b6c4f09389fa5547612709b52dcca
  };
  use crate::terminal::sys::file_descriptor::{tty_fd, FileDesc};
  
-@@ -199,6 +202,9 @@ impl Parser {
+@@ -199,8 +202,19 @@ impl Parser {
          for (idx, byte) in buffer.iter().enumerate() {
              let more = idx + 1 < buffer.len() || more;
  
@@ -23,9 +23,19 @@ index 1c6f9437b3c99707013cd00193c35fdb189d0987..728b6c4f09389fa5547612709b52dcca
 +            }
              self.buffer.push(*byte);
  
++            // Two escapes are two keys, or Esc before a sequence of its own:
++            // give the first and go on with the second.
++            if self.buffer == b"\x1B\x1B" {
++                let esc = crate::event::Event::Key(crate::event::KeyCode::Esc.into());
++                self.internal_events.push_back(InternalEvent::Event(esc));
++                self.buffer.pop();
++            }
++
              match parse_event(&self.buffer, more) {
+                 Ok(Some(ie)) => {
+                     self.internal_events.push_back(ie);
 diff --git a/src/event/source/unix/tty.rs b/src/event/source/unix/tty.rs
-index 893dcd034c400b7c0739731b74dd170508eb0261..bd8b51ef519d5735414228c08cb055b277edac0a 100644
+index 893dcd034c400b7c0739731b74dd170508eb0261..c8b485f4c46fa8eac463e5b87f9f2e637a8e8661 100644
 --- a/src/event/source/unix/tty.rs
 +++ b/src/event/source/unix/tty.rs
 @@ -13,7 +13,11 @@ use filedescriptor::{poll, pollfd, POLLIN};
@@ -41,7 +51,7 @@ index 893dcd034c400b7c0739731b74dd170508eb0261..bd8b51ef519d5735414228c08cb055b2
  use crate::terminal::sys::file_descriptor::{tty_fd, FileDesc};
  
  /// Holds a prototypical Waker and a receiver we can wait on when doing select().
-@@ -248,6 +252,9 @@ impl Parser {
+@@ -248,8 +252,19 @@ impl Parser {
          for (idx, byte) in buffer.iter().enumerate() {
              let more = idx + 1 < buffer.len() || more;
  
@@ -50,7 +60,17 @@ index 893dcd034c400b7c0739731b74dd170508eb0261..bd8b51ef519d5735414228c08cb055b2
 +            }
              self.buffer.push(*byte);
  
++            // Two escapes are two keys, or Esc before a sequence of its own:
++            // give the first and go on with the second.
++            if self.buffer == b"\x1B\x1B" {
++                let esc = crate::event::Event::Key(crate::event::KeyCode::Esc.into());
++                self.internal_events.push_back(InternalEvent::Event(esc));
++                self.buffer.pop();
++            }
++
              match parse_event(&self.buffer, more) {
+                 Ok(Some(ie)) => {
+                     self.internal_events.push_back(ie);
 diff --git a/src/event/sys/unix/parse.rs b/src/event/sys/unix/parse.rs
 index afcca2da8ec08289d30d0c3997bf4e1d055b6520..e08aeb257081e1b274a86be289d727041399340a 100644
 --- a/src/event/sys/unix/parse.rs
