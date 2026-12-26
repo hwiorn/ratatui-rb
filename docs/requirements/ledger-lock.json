@@ -10,12 +10,12 @@
       "approval": "SPECCHG-20261224-TEST-NAMES"
     },
     "docs/requirements/esc-042.ledger.json": {
-      "bytes": 2657,
+      "bytes": 3196,
       "kind": "ledger",
-      "sha256": "2961d66d917d1b752b38ba0d31fbb68eaba58743e490a2dc32bedf0dc1073611",
-      "updated_at": "2026-12-26T14:10:42Z",
+      "sha256": "a702a2a5dee35bfbcfbf58d722c74df8e4432e7fa63867f504a8dc229ba36dab",
+      "updated_at": "2026-12-26T22:55:39Z",
       "writer_action": "apply",
-      "approval": null
+      "approval": "SPECCHG-20261224-TEST-NAMES"
     }
   }
 }

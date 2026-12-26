@@ -21,13 +21,13 @@
             "kind": "test",
             "ref": "spec/terminal_input_spec.rb",
             "cases": [
-              "\\e\\e",
-              "\\e\\e\\e",
-              "\\e\\e[A",
-              "\\e\\eOA",
-              "\\e\\ea",
-              "\\ea",
-              "\\e/"
+              "\\e\\e — reports two waiting Esc presses as two Esc keys",
+              "\\e\\e\\e — reports three waiting Esc presses as three Esc keys",
+              "\\e\\e[A — reports Esc before the up arrow as Esc and the arrow",
+              "\\e\\eOA — reports Esc before an arrow in application cursor form as Esc and the arrow",
+              "\\e\\ea — reports Esc before Alt and a letter as Esc and that key with Alt",
+              "\\ea — reports ESC and a letter as that key with Alt",
+              "\\e/ — reports ESC and a slash as that key with Alt"
             ]
           }
         },
@@ -83,6 +83,14 @@
             "environment": "built native extension reading a pseudo terminal"
           }
         }
+      ]
+    }
+  ],
+  "approvals": [
+    {
+      "approval": "SPECCHG-20261224-TEST-NAMES",
+      "ids": [
+        "REQ-ESC-1"
       ]
     }
   ]
