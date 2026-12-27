@@ -24,6 +24,14 @@
       "updated_at": "2026-12-27T01:59:39Z",
       "writer_action": "apply",
       "approval": null
+    },
+    "docs/requirements/s2-native.ledger.json": {
+      "bytes": 10863,
+      "kind": "ledger",
+      "sha256": "3b9aee05493ab7c2648bda67698b90f29fc5240faec999004d67a32a417db1eb",
+      "updated_at": "2026-12-27T02:13:41Z",
+      "writer_action": "apply",
+      "approval": null
     }
   }
 }

@@ -1,0 +1,286 @@
+{
+  "schema_version": 2,
+  "topic": "Inline terminal, image presentation and explicit clipboard transport",
+  "source": "docs/requirements/s2-native.allium",
+  "requirements": [
+    {
+      "id": "REQ-NATIVE-1",
+      "title": "Receive explicit image clipboard replies through the sole terminal reader",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/requirements/s2-native-design.md#single-reader",
+      "observation": {
+        "given": "An application explicitly requests an image through a supporting remote terminal.",
+        "when": "OSC 5522 packets are interleaved with keys or a bracketed paste.",
+        "then": "Only correlated bounded image data is returned as clipboard input. Unmatched payload bytes never become keystrokes and ordinary input is preserved."
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_clipboard_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "A requested image arrives as OK, independently padded split DATA and DONE with an echoed safe id -> accepts the correlated image exactly once",
+              "Silent, denied, malformed, unsupported and oversized responses -> rejects untrusted or incomplete clipboard data without generating keypresses"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_clipboard_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Late data after cancellation, timeout, overlapping id or next screen, ordinary keys before and after complete packets -> preserves event order and drops expired replies"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_clipboard_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Unsupported backend and interrupted reads deliver a finite unavailable result with normal modes restored -> leaves a silent terminal usable after cancellation"
+            ]
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_clipboard_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Unsolicited replies, mismatched id, duplicate keys, non-image MIME, invalid padding and control bytes are not commands -> rejects untrusted or incomplete clipboard data without generating keypresses"
+            ]
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_clipboard_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Bound header, encoded packet, number of fragments, total decoded image and total wait; test a stream of oversized tokens -> discards an oversized clipboard packet through its terminator"
+            ]
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_clipboard_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "No automatic read on startup; inspect outbound request, received bytes and remaining keys only -> accepts the correlated image exactly once"
+            ]
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_clipboard_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Real terminal, bracketed paste marker, ESC, interleaved reports and following arrow, no independent stdin reader -> preserves event order and drops expired replies"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-RTUI2-1",
+      "title": "터미널 기본 화면에 이어서 그린다",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/interviews/2026-12-24-tlruby-design.md#Q14",
+      "observation": {
+        "given": "inline 모드로 Terminal을 연다",
+        "when": "대화가 길어진다",
+        "then": "지난 내용은 터미널 스크롤에 남고 아래쪽만 다시 그려진다"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_inline_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Default full screen, inline with positive height, zero and overflowing heights -> validates inline height without changing the default screen",
+              "Long history, wide and combining cells in a short viewport -> inserts finished rows once above the live viewport"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_inline_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Draw, insert, resize, redraw, close twice and reopen -> restores only the modes owned by the inline terminal"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_inline_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Cursor query has no reply or draw raises after enabling input modes -> unwinds a failed inline open or draw without losing the shell"
+            ]
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_inline_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Control bytes embedded in a styled line may not become terminal commands -> rejects unsafe inline content before writing any row"
+            ]
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_inline_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Repeated bottom edits after a long insertion do not retransmit history -> inserts finished rows once above the live viewport"
+            ]
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_inline_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Shell prefix, inserted text and live rows remain ordered on the main screen with no alternate-screen switch -> inserts finished rows once above the live viewport"
+            ]
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_inline_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Real PTY through Ratatui::Terminal.new, draw, insert_before and close, checking stty and mode bytes -> restores only the modes owned by the inline terminal"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-RTUI2-2",
+      "title": "터미널에 이미지를 그린다",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/interviews/2026-12-24-tlruby-design.md#Q31",
+      "observation": {
+        "given": "kitty, iTerm2, sixel 중 하나를 지원하는 터미널이다",
+        "when": "이미지를 표시한다",
+        "then": "미리보기가 보이고 지원하지 않는 터미널에서는 표식만 남는다"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_graphics_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Kitty, iTerm2 and sixel outputs decoded back to a small known color grid at a nonzero cell origin -> draws a bounded picture with each supported protocol",
+              "Unknown terminal, unverified multiplexer and headless Terminal.test -> keeps the supplied marker without emitting graphics"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_graphics_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Move, cover, resize, dismiss and close on two independent terminals -> retires only the placements owned by this screen"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_graphics_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Bad image data, invalid area or unsupported codec leaves text cells intact -> refuses an unsafe picture without emitting its payload"
+            ]
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_graphics_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Malicious metadata, embedded controls, huge declared dimensions and clipped rectangles -> refuses an unsafe picture without emitting its payload"
+            ]
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_graphics_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Redrawing the same picture emits no repeat payload; switching frames reuses bounded handles when supported -> reuses prepared frames and skips unchanged placements"
+            ]
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_graphics_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Inspect picture extent, decoded pixels, cursor and adjacent text rather than just a protocol prefix -> draws a bounded picture with each supported protocol"
+            ]
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_graphics_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Ratatui::Terminal.new with real frame rendering and PTY output, then close -> retires only the placements owned by this screen"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "contracts": [
+    "docs/requirements/s2-native.allium"
+  ]
+}
