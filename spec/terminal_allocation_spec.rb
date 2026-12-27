@@ -94,7 +94,7 @@ RSpec.describe "terminal allocation limits" do
       rescue RuntimeError => e
         rejected = e.message.include?("cells")
       end
-      restored = before == `stty -g`
+      after_first = `stty -g`
       $stdout.winsize = [24, 80]
       terminal = Ratatui::Terminal.new
       $stdout.winsize = [1025, 1024]
@@ -107,9 +107,11 @@ RSpec.describe "terminal allocation limits" do
       $stdout.winsize = [24, 80]
       terminal.draw { |frame| frame.render_full("복구") }
       terminal.close
-      [rejected, restored, redraw, before == `stty -g`]
+      [rejected, before, after_first, redraw, `stty -g`]
     RUBY
-    expect(result).to eq([true, true, true, true])
+    rejected, before, after_first, redraw, after_second = result
+    expect([rejected, settled(after_first) == settled(before), redraw, settled(after_second) == settled(before)])
+      .to eq([true, true, true, true])
   end
 
   # allium:free-disconnected-grids

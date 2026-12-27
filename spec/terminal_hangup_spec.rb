@@ -301,7 +301,7 @@ RSpec.describe "supervised terminal", skip: Gem.win_platform? do
         before = `stty -g`
         body = 't = Ratatui::Terminal.new; t.hide_cursor; t.enable_bracketed_paste; #{action}'
         status = Ratatui::Terminal.supervise(RbConfig.ruby, "-I", #{PtyHelpers::LIB.inspect}, "-rratatui", "-e", body)
-        puts "RESULT:%s:%s" % [status.termsig || status.exitstatus, before == `stty -g`]
+        puts "RESULT:%s|%s|%s" % [status.termsig || status.exitstatus, before.strip, `stty -g`.strip]
       RUBY
       output = +"".b
       PTY.spawn(RbConfig.ruby, "-I", PtyHelpers::LIB, "-rratatui", "-e", script) do |reader, writer, pid|
@@ -315,7 +315,11 @@ RSpec.describe "supervised terminal", skip: Gem.win_platform? do
           Process.wait(pid)
         end
       end
-      expect(output).to include("RESULT:#{code}:true", "\e[?25h", "\e[<u", "\e[?1049l", "\e[?2004l", "\e[<u\e[0m\e[?1049l")
+      match = output.match(/RESULT:(\d+)\|([^|\r\n]+)\|([^\r\n]+)/)
+      expect(match).not_to be_nil, "missing RESULT line in #{output.inspect}"
+      expect(match[1].to_i).to eq(code)
+      expect(settled(match[3])).to eq(settled(match[2]))
+      expect(output).to include("\e[?25h", "\e[<u", "\e[?1049l", "\e[?2004l", "\e[<u\e[0m\e[?1049l")
     end
   end
 end

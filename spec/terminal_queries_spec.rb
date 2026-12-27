@@ -79,24 +79,36 @@ RSpec.describe "Ratatui::Events terminal queries", skip: (Gem.win_platform? && "
 
   # Writes `bytes` without blocking on a full PTY buffer (macOS buffers ~1 KiB),
   # draining `reader` at the same time so parent and child never deadlock.
-  def write_all(reader, writer, output, bytes, deadline, gate: nil)
+  def write_all(reader, writer, output, bytes, deadline, gate: nil, open_on_full: false)
     data = bytes.b
     offset = 0
     released = false
     while offset < data.bytesize
-      if gate && !released && output.include?("PTY-READY")
+      if gate && !released && !open_on_full && output.include?("PTY-READY")
         File.write(gate, "")
         released = true
       end
       remaining = deadline - now
       return false unless remaining.positive?
 
-      readable, writable = IO.select([reader], [writer], nil, remaining)
+      readable, writable = IO.select([reader], [writer], nil, open_on_full && !released ? [remaining, 0.05].min : remaining)
+      if open_on_full && !released && writable.nil?
+        File.write(gate, "")
+        released = true
+        next
+      end
       return false unless readable || writable
 
       if writable&.any?
         written = writer.write_nonblock(data.byteslice(offset, 1024), exception: false)
-        offset += written if written.is_a?(Integer)
+        if written == :wait_writable
+          if open_on_full && !released
+            File.write(gate, "")
+            released = true
+          end
+        elsif written.is_a?(Integer)
+          offset += written
+        end
       end
       next unless readable&.any?
 
@@ -135,8 +147,8 @@ RSpec.describe "Ratatui::Events terminal queries", skip: (Gem.win_platform? && "
       ok && read_until(reader, output, "PTY-READY", deadline)
     end
     finished &&= begin
-      write_all(reader, writer, output, typed, deadline) && begin
-        File.write(gate, "")
+      write_all(reader, writer, output, typed, deadline, gate: gate, open_on_full: true) && begin
+        File.write(gate, "") unless File.exist?(gate)
         read_until(reader, output, "PTY-DRAINED", deadline)
       end
     end
