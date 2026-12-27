@@ -106,8 +106,8 @@ RSpec.describe "Ratatui::Events terminal reports", skip: (Gem.win_platform? && "
   # An unsolicited device response must not be mistaken for typed commands.
   describe "an OSC, DCS or APC answer" do
     {
-      "OSC ended by BEL" => "\e]11;rgb:1e1e/1e1e/2e2e\a",
-      "OSC ended by ST" => "\e]11;rgb:1e1e/1e1e/2e2e\e\\",
+      "OSC ended by BEL" => "\e]10;rgb:1e1e/1e1e/2e2e\a",
+      "OSC ended by ST" => "\e]10;rgb:1e1e/1e1e/2e2e\e\\",
       "DCS" => "\eP>|term 1.0\e\\",
       "APC" => "\e_Gi=1;OK\e\\"
     }.each do |kind, answer|
@@ -131,4 +131,18 @@ RSpec.describe "Ratatui::Events terminal reports", skip: (Gem.win_platform? && "
       end
     end
   end
+
+describe "an OSC 11 background colour reply" do
+  it "delivers { type: :background_color, r:, g:, b: } for BEL and ST without leaking keys" do
+    expect(events_of("\e]11;rgb:fdfd/f6f6/e3e3\aa")).to eq([
+      { type: :background_color, r: 253, g: 246, b: 227 },
+      key("a")
+    ])
+    expect(events_of("\e]11;rgb:1e1e/1e1e/2e2e\e\\b")).to eq([
+      { type: :background_color, r: 30, g: 30, b: 46 },
+      key("b")
+    ])
+  end
+end
+
 end

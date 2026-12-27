@@ -600,6 +600,9 @@ pub enum Event {
     /// change while mode 2031 is set, or as the answer to `CSI ? 996 n`.
     /// Only emitted on Unix.
     ColorSchemeChanged(ColorScheme),
+    /// The terminal reported its background colour (`OSC 11 ; rgb:R/G/B`).
+    /// Only emitted on Unix.
+    BackgroundColor(u8, u8, u8),
 }
 
 /// The colour scheme a terminal reports.

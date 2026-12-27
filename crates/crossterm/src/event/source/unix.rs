@@ -71,7 +71,30 @@ mod parser {
     #[derive(Debug)]
     enum StringReply {
         Osc,
+        Osc11(Vec<u8>),
         DcsOrApc,
+    }
+
+    fn parse_osc11_channel(part: &[u8]) -> Option<u8> {
+        if part.is_empty() || part.len() > 4 || !part.iter().all(u8::is_ascii_hexdigit) {
+            return None;
+        }
+        let s = std::str::from_utf8(part).ok()?;
+        let val = u32::from_str_radix(s, 16).ok()?;
+        let max = (1u32 << (part.len() * 4)) - 1;
+        Some(((val * 255 + max / 2) / max) as u8)
+    }
+
+    fn parse_osc11_rgb(buf: &[u8]) -> Option<(u8, u8, u8)> {
+        let rest = buf.strip_prefix(b"rgb:")?;
+        let mut parts = rest.split(|&b| b == b'/');
+        let r = parse_osc11_channel(parts.next()?)?;
+        let g = parse_osc11_channel(parts.next()?)?;
+        let b = parse_osc11_channel(parts.next()?)?;
+        if parts.next().is_some() {
+            return None;
+        }
+        Some((r, g, b))
     }
 
     //
@@ -130,7 +153,11 @@ mod parser {
                 [0x1B, b']', digits @ .., b';']
                     if (1..=5).contains(&digits.len()) && digits.iter().all(u8::is_ascii_digit) =>
                 {
-                    StringReply::Osc
+                    if digits == b"11" {
+                        StringReply::Osc11(Vec::with_capacity(32))
+                    } else {
+                        StringReply::Osc
+                    }
                 }
                 [0x1B, b']', digits @ ..]
                     if digits.len() <= 5 && digits.iter().all(u8::is_ascii_digit) => return true,
@@ -202,13 +229,20 @@ mod parser {
                 rest = &rest[1..];
                 let more = !rest.is_empty() || more;
 
-                if let Some(reply) = &self.reply {
+                if self.reply.is_some() {
                     if !self.buffer.is_empty() {
                         // A pending Esc followed by anything but ST starts the
                         // next sequence; clear it for control bytes so Ctrl+C
                         // is not turned into Alt+Ctrl+C.
-                        self.reply = None;
+                        let finished = self.reply.take();
                         if byte == b'\\' {
+                            if let Some(StringReply::Osc11(ref payload)) = finished {
+                                if let Some((r, g, b)) = parse_osc11_rgb(payload) {
+                                    self.internal_events.push_back(InternalEvent::Event(
+                                        Event::BackgroundColor(r, g, b),
+                                    ));
+                                }
+                            }
                             self.buffer.clear();
                             continue;
                         }
@@ -220,10 +254,22 @@ mod parser {
                     } else if byte == 0x1B {
                         self.buffer.push(byte);
                         continue;
-                    } else if byte == 7 && matches!(reply, StringReply::Osc) {
-                        self.reply = None;
+                    } else if byte == 7 && matches!(self.reply, Some(StringReply::Osc | StringReply::Osc11(_))) {
+                        let finished = self.reply.take();
+                        if let Some(StringReply::Osc11(ref payload)) = finished {
+                            if let Some((r, g, b)) = parse_osc11_rgb(payload) {
+                                self.internal_events.push_back(InternalEvent::Event(
+                                    Event::BackgroundColor(r, g, b),
+                                ));
+                            }
+                        }
                         continue;
                     } else if byte >= 0x20 && byte != 0x7F {
+                        if let Some(StringReply::Osc11(ref mut payload)) = self.reply {
+                            if payload.len() < 64 {
+                                payload.push(byte);
+                            }
+                        }
                         continue;
                     } else {
                         // A control key interrupts a cut-off reply.

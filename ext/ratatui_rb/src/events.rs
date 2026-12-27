@@ -143,6 +143,12 @@ fn event_to_hash(ruby: &Ruby, event: Event) -> Result<RHash, Error> {
             hash.aset(type_key, ruby.to_symbol("color_scheme_changed"))?;
             hash.aset(ruby.to_symbol("scheme"), ruby.to_symbol(name))?;
         }
+        Event::BackgroundColor(r, g, b) => {
+            hash.aset(type_key, ruby.to_symbol("background_color"))?;
+            hash.aset(ruby.to_symbol("r"), r)?;
+            hash.aset(ruby.to_symbol("g"), g)?;
+            hash.aset(ruby.to_symbol("b"), b)?;
+        }
     }
     Ok(hash)
 }

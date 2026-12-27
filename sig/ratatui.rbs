@@ -348,7 +348,8 @@ module Ratatui
     # after a change while the program has set mode 2031 (`"\e[?2031h"`, reset
     # with `"\e[?2031l"`), or as the answer to `"\e[?996n"`. Not on Windows.
     type color_scheme_event = { type: :color_scheme_changed, scheme: :dark | :light }
-    type event = key_event | mouse_event | paste_event | color_scheme_event
+    type background_color_event = { type: :background_color, r: Integer, g: Integer, b: Integer }
+    type event = key_event | mouse_event | paste_event | color_scheme_event | background_color_event
                | { type: :resize, width: Integer, height: Integer } | { type: :focus_gained | :focus_lost }
     def self.read: () -> event
     # Enable/disable mouse capture so `read` yields `type: :mouse` events.
