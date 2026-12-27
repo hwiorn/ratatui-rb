@@ -77,6 +77,38 @@ RSpec.describe "Ratatui::Events terminal queries", skip: (Gem.win_platform? && "
     true
   end
 
+  # Writes `bytes` without blocking on a full PTY buffer (macOS buffers ~1 KiB),
+  # draining `reader` at the same time so parent and child never deadlock.
+  def write_all(reader, writer, output, bytes, deadline, gate: nil)
+    data = bytes.b
+    offset = 0
+    released = false
+    while offset < data.bytesize
+      if gate && !released && output.include?("PTY-READY")
+        File.write(gate, "")
+        released = true
+      end
+      remaining = deadline - now
+      return false unless remaining.positive?
+
+      readable, writable = IO.select([reader], [writer], nil, remaining)
+      return false unless readable || writable
+
+      if writable&.any?
+        written = writer.write_nonblock(data.byteslice(offset, 1024), exception: false)
+        offset += written if written.is_a?(Integer)
+      end
+      next unless readable&.any?
+
+      begin
+        output << reader.readpartial(65_536)
+      rescue EOFError, Errno::EIO
+        return false
+      end
+    end
+    true
+  end
+
   # Plays the terminal for one child. `reply` is a list of [seconds, bytes]
   # written once the query arrives, `typed` is sent after the probe returned and
   # `later` after the child has drained everything before it.
@@ -85,27 +117,30 @@ RSpec.describe "Ratatui::Events terminal queries", skip: (Gem.win_platform? && "
     deadline = now + child_deadline
     unless preload.empty?
       raise "preload timeout" unless read_until(reader, output, "PTY-PRELOAD", deadline)
+
       Array(preload).each_with_index do |chunk, index|
         sleep 0.1 if index.positive?
-        writer.write(chunk)
+        return [false, output] unless write_all(reader, writer, output, chunk, deadline)
       end
     end
     finished = (reply.nil? || read_until(reader, output, PtyHelpers::KEYBOARD_QUERY, deadline)) && begin
+      ok = true
       Array(reply).each do |pause, bytes|
         sleep pause
-        writer.write(bytes)
+        unless write_all(reader, writer, output, bytes, deadline, gate: gate)
+          ok = false
+          break
+        end
       end
-      read_until(reader, output, "PTY-READY", deadline)
+      ok && read_until(reader, output, "PTY-READY", deadline)
     end
     finished &&= begin
-      writer.write(typed)
-      File.write(gate, "")
-      read_until(reader, output, "PTY-DRAINED", deadline)
+      write_all(reader, writer, output, typed, deadline) && begin
+        File.write(gate, "")
+        read_until(reader, output, "PTY-DRAINED", deadline)
+      end
     end
-    finished &&= begin
-      writer.write(later)
-      read_until(reader, output, nil, deadline)
-    end
+    finished &&= write_all(reader, writer, output, later, deadline) && read_until(reader, output, nil, deadline)
     [finished, output]
   end
 
