@@ -20,13 +20,14 @@ class InputPtyDriver
       abort "keyboard enhancement was not negotiated" unless terminal.enable_keyboard_enhancement
     end
     sentinel = { type: :key, key: "!", modifiers: [], kind: :press }
+    quiet = Integer(ARGV[3]) if ARGV[3] && !ARGV[3].empty?
     results = count.times.map do |index|
       $stdout.write("<PART #{index}>")
       $stdout.flush
       events = []
-      quiet = index == count - 1 ? (enhanced ? 2000 : 1000) : 200
+      wait_ms = quiet || (index == count - 1 ? (enhanced ? 2000 : 1000) : 200)
       if IO.select([$stdin], nil, nil, 10)
-        while events.size < 64 && Ratatui::Events.poll(quiet)
+        while events.size < 64 && Ratatui::Events.poll(wait_ms)
           events << Ratatui::Events.read
           break if events.last == sentinel
         end
@@ -37,8 +38,9 @@ class InputPtyDriver
     terminal.close
   RUBY
 
-  def initialize(enhanced: false)
+  def initialize(enhanced: false, quiet: nil)
     @enhanced = enhanced
+    @quiet = quiet
   end
 
   # The events delivered for each part, for every labelled list of parts.
@@ -62,7 +64,7 @@ class InputPtyDriver
     Dir.mktmpdir do |home|
       path = File.join(home, "events")
       reader, writer, pid = PTY.spawn({ "HOME" => home }, RbConfig.ruby, "-I", PtyHelpers::LIB,
-                                      "-r", "ratatui", "-e", CHILD, parts.size.to_s, path, @enhanced.to_s)
+                                      "-r", "ratatui", "-e", CHILD, parts.size.to_s, path, @enhanced.to_s, @quiet.to_s)
       begin
         reader.winsize = [24, 80]
         output = converse(reader, writer, parts)
@@ -103,7 +105,11 @@ class InputPtyDriver
 
       readable, writable = IO.select([reader], pending.empty? ? [] : [writer], nil, left)
       if writable&.any?
-        written = writer.write_nonblock(pending.byteslice(offset, 16_384), exception: false)
+        begin
+          written = writer.write_nonblock(pending.byteslice(offset, 16_384), exception: false)
+        rescue Errno::EIO
+          return output
+        end
         next if written == :wait_writable
 
         offset += written

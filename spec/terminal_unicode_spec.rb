@@ -181,7 +181,7 @@ RSpec.describe "bounded terminal input", skip: Gem.win_platform? do
   # allium:bounded-paste
   it "drops oversized paste through a split terminator" do
     data = "a" * (8 * 1024 * 1024 + 1)
-    events = InputPtyDriver.new.run(["\e[200~#{data}\x03\e[13u\e[20", "1~!"])
+    events = InputPtyDriver.new(quiet: 5000).run(["\e[200~#{data}\x03\e[13u\e[20", "1~!"])
     expect(events.map { |part| part.map { |event| event[:type] == :key ? event[:key] : event[:type] } })
       .to eq([[], ["!"]])
   end
