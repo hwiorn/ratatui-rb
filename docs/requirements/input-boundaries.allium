@@ -1,0 +1,8 @@
+# REQ-INPUT-1
+default native-unicode-recovery: When a raw terminal stream contains malformed or partial UTF-8 → valid adjacent scalars, keys and atomic bracketed pastes survive once in order and malformed bytes never trigger commands.
+
+# REQ-INPUT-2
+default native-extended-key-integrity: When valid and malformed CSI key and terminal reports share a stream → genuine keys keep their type and modifiers; broken reports cannot synthesize an action or take a following independent key.
+
+# REQ-INPUT-3
+default native-ordered-input-query: When keyboard capability probing and user actions overlap → the probe ends on time, does not reorder user events and does not join a standalone Esc with a later key at a read boundary.
