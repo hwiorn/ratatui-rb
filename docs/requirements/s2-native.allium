@@ -1,0 +1,8 @@
+# REQ-RTUI2-1
+default terminal-inline-viewport: When a long conversation is drawn in an inline Terminal → finished rows enter terminal scrollback once and only the live bottom viewport is redrawn.
+
+# REQ-RTUI2-2
+default terminal-image-placement: When a picture is shown on a kitty, iTerm2 or sixel terminal → a cell-bounded preview appears; an unsupported terminal shows only the text marker.
+
+# REQ-NATIVE-1
+default terminal-clipboard-report: When an explicit remote clipboard image request receives OSC 5522 replies interleaved with keys → only matching bounded data can become a clipboard event; neither malformed nor unrelated reports become typed text or consume other keys.
