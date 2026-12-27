@@ -16,6 +16,14 @@
       "updated_at": "2026-12-26T22:55:39Z",
       "writer_action": "apply",
       "approval": "SPECCHG-20261224-TEST-NAMES"
+    },
+    "docs/requirements/input-boundaries.ledger.json": {
+      "bytes": 10961,
+      "kind": "ledger",
+      "sha256": "5766fade6f2ea75e1d14589f169ff8bb1cf855047bff404bcc6b5e6898a9661a",
+      "updated_at": "2026-12-27T01:59:39Z",
+      "writer_action": "apply",
+      "approval": null
     }
   }
 }

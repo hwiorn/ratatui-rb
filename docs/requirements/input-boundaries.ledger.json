@@ -1,0 +1,286 @@
+{
+  "schema_version": 2,
+  "topic": "Terminal input recovery, event order and bounded capability requests",
+  "source": "docs/requirements/input-boundaries.allium",
+  "requirements": [
+    {
+      "id": "REQ-INPUT-1",
+      "title": "Recover valid keys after malformed or partial Unicode",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/requirements/input-boundaries-design.md#acceptance",
+      "observation": {
+        "given": "a real terminal supplies both valid and malformed UTF-8",
+        "when": "the native event reader receives one or more chunks",
+        "then": "each valid scalar and following key survives once, without turning pasted controls into commands"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_unicode_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Split 2, 3 or 4 byte keys, Hangul jamo, combining marks, CJK, ZWJ emoji and maximal scalar -> delivers each scalar once across arbitrary splits",
+              "Strays, overlongs, surrogate and out of range encodings, Alt-prefixed fragments, every partial length followed by ASCII, Hangul, Enter, Tab, Ctrl+C, Esc or Up -> recovers each next legal key after invalid input"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_unicode_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Malformed UTF-8 followed by paste boundaries and a command key inside the paste -> never treats pasted controls as typed keys",
+              "A truncated sequence at a read boundary and a complete one in the next chunk -> recovers each next legal key after invalid input"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_unicode_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Truncated input with no more bytes and poll timeouts; later complete input remains readable -> returns from a partial input poll without losing a later key"
+            ]
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_unicode_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Invalid UTF-8 in a paste stays a single valid UTF-8 paste, invalid Ruby rendering fails safely and permits redraw -> keeps invalid text from poisoning later drawing or key input"
+            ]
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_unicode_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Bounded deterministic malformed byte matrix, prompt recovery, no new unbounded byte accumulator -> recovers each next legal key after invalid input"
+            ]
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_unicode_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Compare exact public event hash sequence, text encoding and following sentinel -> delivers each scalar once across arbitrary splits"
+            ]
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_unicode_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Terminal.new and real Events.poll and read in a PTY with bracketed paste enabled -> never treats pasted controls as typed keys"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-INPUT-2",
+      "title": "Recover incomplete extended control reports and preserve key identity",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/requirements/input-boundaries-design.md#acceptance",
+      "observation": {
+        "given": "extended keyboard, mouse, focus and control reports are mixed with typed keys",
+        "when": "the terminal emits valid, incomplete or invalid report fields",
+        "then": "valid events retain their kind, malformed reports do not fabricate keys, and subsequent input survives once"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_protocol_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Kitty CSI u unicode, alternate keys, omitted modifiers and 256 mask, press, repeat, release, focus and real mouse events -> preserves the kind and modifiers of valid extended keys",
+              "Surrogate and out of range codepoints, malformed or overflowing modifier, kind, alternate keys and numbers -> refuses invalid fields without inventing a press"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_protocol_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Partial CSI u, SS3, SGR mouse and unknown private reports before Ctrl+C, Esc sequence, a new UTF-8 key or a paste -> lets input resume after interrupted reports"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_protocol_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Fragments, unsupported and unterminated reports neither block bounded polls nor swallow subsequent valid controls -> lets input resume after interrupted reports"
+            ]
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_protocol_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Mixed sequences and oversized parameters never become a valid Enter or an accidental shortcut -> refuses invalid fields without inventing a press"
+            ]
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_protocol_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Bounded storage for long control reports distinct from bracketed paste data, no quadratic rescanning -> drops an oversized report without leaking its body"
+            ]
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_protocol_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Exact public events including kind and next sentinel, not just the count -> preserves the kind and modifiers of valid extended keys"
+            ]
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_protocol_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Terminal with enabled modes and real PTY stream -> lets input resume after interrupted reports"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-INPUT-3",
+      "title": "Bound terminal requests and preserve queued event order",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/requirements/input-boundaries-design.md#acceptance",
+      "observation": {
+        "given": "the application requests keyboard enhancements with ordinary input waiting",
+        "when": "a reply is split, incomplete, missing or surrounded by keys",
+        "then": "the request returns within a finite deadline and keyboard events remain in arrival order without changing isolated Esc"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_queries_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Ordinary keys before and after valid flags and device attributes, or a missing reply -> returns waiting keys in order around a keyboard query"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_queries_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "A full tty buffer ending with standalone Esc followed later by a letter; same-read Alt and arrow controls -> keeps standalone Esc at read boundaries"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_queries_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Flags without attributes, no response, or malformed reply with a bounded PTY helper -> returns when a keyboard reply is incomplete"
+            ]
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_queries_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Unexpected reports must not confirm support or invent events -> returns when a keyboard reply is incomplete"
+            ]
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_queries_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Observe one total bounded time for query and no blocking on a secondary reply -> returns when a keyboard reply is incomplete"
+            ]
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_queries_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Observe Ruby method result, exact ordered events, terminal mode restoration -> returns waiting keys in order around a keyboard query"
+            ]
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/terminal_queries_spec.rb",
+            "depth": "entrypoint",
+            "cases": [
+              "Real PTY request, events and close, not a parser-only test -> returns waiting keys in order around a keyboard query"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "contracts": [
+    "docs/requirements/input-boundaries.allium"
+  ]
+}
