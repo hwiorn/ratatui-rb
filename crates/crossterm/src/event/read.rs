@@ -12,7 +12,6 @@ use crate::event::{filter::Filter, source::EventSource, timeout::PollTimeout, In
 pub(crate) struct InternalEventReader {
     events: VecDeque<InternalEvent>,
     source: Option<Box<dyn EventSource>>,
-    skipped_events: Vec<InternalEvent>,
 }
 
 impl Default for InternalEventReader {
@@ -27,12 +26,56 @@ impl Default for InternalEventReader {
         InternalEventReader {
             source,
             events: VecDeque::with_capacity(32),
-            skipped_events: Vec::with_capacity(32),
         }
     }
 }
 
+// A query may need to pass user input to reach its reply. Stop looking
+// ahead instead of buffering arbitrarily many keys or multi-megabyte pastes.
+// Never truncate a public event: a single paste can exceed this budget.
+fn check_read_ahead(count: usize, bytes: usize) -> io::Result<()> {
+    if count >= 4096 || bytes >= 1024 * 1024 {
+        Err(io::Error::new(io::ErrorKind::WouldBlock, "pending input takes priority"))
+    } else {
+        Ok(())
+    }
+}
+
+fn paste_bytes(event: &InternalEvent) -> usize {
+    match event {
+        #[cfg(feature = "bracketed-paste")]
+        InternalEvent::Event(crate::event::Event::Paste(text)) => text.capacity(),
+        _ => 0,
+    }
+}
+
 impl InternalEventReader {
+    /// Clear stale replies, including those behind ordinary queued events.
+    #[cfg(unix)]
+    pub(crate) fn discard_pending(&mut self, deadline: std::time::Instant) -> io::Result<()> {
+        self.events.retain(|event| matches!(event, InternalEvent::Event(_)));
+        let mut bytes = self.events.iter().map(paste_bytes).sum();
+        let source = self.source.as_mut().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::Other, "Failed to initialize input reader")
+        })?;
+        let mut wait = Duration::ZERO;
+        while std::time::Instant::now() < deadline {
+            check_read_ahead(self.events.len(), bytes)?;
+            match source.try_read(Some(std::mem::take(&mut wait)))? {
+                Some(event @ InternalEvent::Event(_)) => {
+                    bytes += paste_bytes(&event);
+                    self.events.push_back(event);
+                }
+                Some(_) => {}
+                None if source.ready_for_query()? => return Ok(()),
+                // A split character, escape or paste precedes the query. Wait
+                // for its continuation, not a busy loop or a reply inside it.
+                None => wait = deadline.saturating_duration_since(std::time::Instant::now()),
+            }
+        }
+        Err(io::Error::new(io::ErrorKind::TimedOut, "input queue did not settle"))
+    }
+
     /// Returns a `Waker` allowing to wake/force the `poll` method to return `Ok(false)`.
     #[cfg(feature = "event-stream")]
     pub(crate) fn waker(&self) -> Waker {
@@ -43,52 +86,39 @@ impl InternalEventReader {
     where
         F: Filter,
     {
+        let mut bytes = 0;
         for event in &self.events {
             if filter.eval(event) {
                 return Ok(true);
             }
+            bytes += paste_bytes(event);
         }
 
-        let event_source = match self.source.as_mut() {
-            Some(source) => source,
-            None => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    "Failed to initialize input reader",
-                ))
-            }
-        };
-
-        let poll_timeout = PollTimeout::new(timeout);
-
+        let event_source = self.source.as_mut().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::Other, "Failed to initialize input reader")
+        })?;
+        let timeout = PollTimeout::new(timeout);
         loop {
-            let maybe_event = match event_source.try_read(poll_timeout.leftover()) {
-                Ok(None) => None,
+            check_read_ahead(self.events.len(), bytes)?;
+            match event_source.try_read(timeout.leftover()) {
+                Ok(None) => return Ok(false),
                 Ok(Some(event)) => {
-                    if filter.eval(&event) {
-                        Some(event)
-                    } else {
-                        self.skipped_events.push(event);
-                        None
+                    let matched = filter.eval(&event);
+                    // No other query owns the reader. An unmatched internal
+                    // reply is unsolicited and must not answer a future query.
+                    if matched || matches!(event, InternalEvent::Event(_)) {
+                        bytes += paste_bytes(&event);
+                        self.events.push_back(event);
+                    }
+                    if matched {
+                        return Ok(true);
                     }
                 }
-                Err(e) => {
-                    if e.kind() == io::ErrorKind::Interrupted {
-                        return Ok(false);
-                    }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok(false),
+                Err(e) => return Err(e),
+            }
 
-                    return Err(e);
-                }
-            };
-
-            if poll_timeout.elapsed() || maybe_event.is_some() {
-                self.events.extend(self.skipped_events.drain(..));
-
-                if let Some(event) = maybe_event {
-                    self.events.push_front(event);
-                    return Ok(true);
-                }
-
+            if timeout.elapsed() {
                 return Ok(false);
             }
         }
@@ -98,26 +128,11 @@ impl InternalEventReader {
     where
         F: Filter,
     {
-        let mut skipped_events = VecDeque::new();
-
         loop {
-            while let Some(event) = self.events.pop_front() {
-                if filter.eval(&event) {
-                    while let Some(event) = skipped_events.pop_front() {
-                        self.events.push_back(event);
-                    }
-
-                    return Ok(event);
-                } else {
-                    // We can not directly write events back to `self.events`.
-                    // If we did, we would put our self's into an endless loop
-                    // that would enqueue -> dequeue -> enqueue etc.
-                    // This happens because `poll` in this function will always return true if there are events in it's.
-                    // And because we just put the non-fulfilling event there this is going to be the case.
-                    // Instead we can store them into the temporary buffer,
-                    // and then when the filter is fulfilled write all events back in order.
-                    skipped_events.push_back(event);
-                }
+            // Takes the first match and leaves every other event where it is.
+            let matched = self.events.iter().position(|event| filter.eval(event));
+            if let Some(event) = matched.and_then(|index| self.events.remove(index)) {
+                return Ok(event);
             }
 
             let _ = self.poll(None, filter)?;
@@ -148,7 +163,6 @@ mod tests {
         let mut reader = InternalEventReader {
             events: VecDeque::new(),
             source: None,
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert!(reader.poll(None, &InternalEventFilter).is_err());
@@ -165,7 +179,6 @@ mod tests {
         let mut reader = InternalEventReader {
             events: vec![InternalEvent::Event(Event::Resize(10, 10))].into(),
             source: None,
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert!(reader.poll(None, &InternalEventFilter).unwrap());
@@ -181,7 +194,6 @@ mod tests {
             ]
             .into(),
             source: None,
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert!(reader.poll(None, &CursorPositionFilter).unwrap());
@@ -194,7 +206,6 @@ mod tests {
         let mut reader = InternalEventReader {
             events: vec![EVENT].into(),
             source: None,
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert_eq!(reader.read(&InternalEventFilter).unwrap(), EVENT);
@@ -208,7 +219,6 @@ mod tests {
         let mut reader = InternalEventReader {
             events: vec![InternalEvent::Event(Event::Resize(10, 10)), CURSOR_EVENT].into(),
             source: None,
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert_eq!(reader.read(&CursorPositionFilter).unwrap(), CURSOR_EVENT);
@@ -223,7 +233,6 @@ mod tests {
         let mut reader = InternalEventReader {
             events: vec![SKIPPED_EVENT, CURSOR_EVENT].into(),
             source: None,
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert_eq!(reader.read(&CursorPositionFilter).unwrap(), CURSOR_EVENT);
@@ -237,7 +246,6 @@ mod tests {
         let mut reader = InternalEventReader {
             events: VecDeque::new(),
             source: Some(Box::new(source)),
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert!(!reader
@@ -252,7 +260,6 @@ mod tests {
         let mut reader = InternalEventReader {
             events: VecDeque::new(),
             source: Some(Box::new(source)),
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert!(reader.poll(None, &InternalEventFilter).unwrap());
@@ -270,7 +277,6 @@ mod tests {
         let mut reader = InternalEventReader {
             events: VecDeque::new(),
             source: Some(Box::new(source)),
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert_eq!(reader.read(&InternalEventFilter).unwrap(), EVENT);
@@ -285,7 +291,6 @@ mod tests {
         let mut reader = InternalEventReader {
             events: VecDeque::new(),
             source: Some(Box::new(source)),
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert_eq!(reader.read(&InternalEventFilter).unwrap(), EVENT);
@@ -302,7 +307,6 @@ mod tests {
         let mut reader = InternalEventReader {
             events: VecDeque::new(),
             source: Some(Box::new(source)),
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert_eq!(reader.read(&InternalEventFilter).unwrap(), EVENT);
@@ -318,7 +322,6 @@ mod tests {
         let mut reader = InternalEventReader {
             events: VecDeque::new(),
             source: Some(Box::new(FakeSource::new(&[]))),
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert_eq!(
@@ -335,7 +338,6 @@ mod tests {
         let mut reader = InternalEventReader {
             events: VecDeque::new(),
             source: Some(Box::new(FakeSource::new(&[]))),
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert_eq!(
@@ -356,7 +358,6 @@ mod tests {
         let mut reader = InternalEventReader {
             events: VecDeque::new(),
             source: Some(Box::new(source)),
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert_eq!(reader.read(&InternalEventFilter).unwrap(), EVENT);
@@ -375,12 +376,67 @@ mod tests {
         let mut reader = InternalEventReader {
             events: VecDeque::new(),
             source: Some(Box::new(source)),
-            skipped_events: Vec::with_capacity(32),
         };
 
         assert_eq!(reader.read(&InternalEventFilter).unwrap(), EVENT);
         assert!(reader.read(&InternalEventFilter).is_err());
         assert_eq!(reader.read(&InternalEventFilter).unwrap(), EVENT);
+    }
+
+    #[cfg(unix)]
+    fn reader_with(input: &[InternalEvent]) -> InternalEventReader {
+        InternalEventReader {
+            events: VecDeque::new(),
+            source: Some(Box::new(FakeSource::with_events(input))),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unsolicited_replies_do_not_accumulate() {
+        use super::super::filter::EventFilter;
+        let mut input = vec![InternalEvent::CursorPosition(1, 2); 4096];
+        input.push(InternalEvent::PrimaryDeviceAttributes);
+        let key = InternalEvent::Event(Event::Resize(3, 4));
+        input.push(key.clone());
+        let mut reader = reader_with(&input);
+        assert_eq!(reader.read(&EventFilter).unwrap(), key);
+        assert!(reader.events.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn probe_stops_reading_ahead_but_preserves_input() {
+        use super::super::filter::{EventFilter, KeyboardEnhancementFlagsFilter};
+        let mut input: Vec<_> = (0..8192).map(|i| InternalEvent::Event(Event::Resize(i, 1))).collect();
+        input.push(InternalEvent::PrimaryDeviceAttributes);
+        for preflight in [true, false] {
+            let mut reader = reader_with(&input);
+            let filter = KeyboardEnhancementFlagsFilter;
+            let result = if preflight {
+                reader.discard_pending(std::time::Instant::now() + Duration::from_secs(2))
+            } else {
+                reader.poll(Some(Duration::from_secs(2)), &filter).map(|_| ())
+            };
+            assert!(result.is_err());
+            assert!(reader.events.len() <= 4096);
+            for event in &input[..8192] {
+                assert_eq!(&reader.read(&EventFilter).unwrap(), event);
+            }
+        }
+    }
+
+    #[cfg(all(unix, feature = "bracketed-paste"))]
+    #[test]
+    fn probe_never_queues_many_large_pastes() {
+        use super::super::filter::{EventFilter, KeyboardEnhancementFlagsFilter};
+        let paste = InternalEvent::Event(Event::Paste("x".repeat(1024 * 1024)));
+        let input = [paste.clone(), paste.clone(), InternalEvent::PrimaryDeviceAttributes];
+        let mut reader = reader_with(&input);
+        assert!(reader.poll(Some(Duration::from_secs(2)), &KeyboardEnhancementFlagsFilter).is_err());
+        assert_eq!(reader.events.len(), 1);
+        assert_eq!(reader.read(&EventFilter).unwrap(), paste);
+        assert_eq!(reader.read(&EventFilter).unwrap(), paste);
     }
 
     #[derive(Default)]

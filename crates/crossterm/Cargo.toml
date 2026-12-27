@@ -213,6 +213,7 @@ optional = true
 version = "1"
 features = [
     "std",
+    "fs",
     "stdio",
     "termios",
 ]

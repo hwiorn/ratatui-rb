@@ -162,6 +162,39 @@ fn try_lock_internal_event_reader_for(
     ))
 }
 
+/// Open the terminal that receives input. In a detached session a PTY on
+/// stdin can still be usable even though there is no controlling terminal.
+#[cfg(unix)]
+#[doc(hidden)]
+pub fn query_output() -> std::io::Result<std::fs::File> {
+    use std::os::unix::{ffi::OsStrExt, fs::OpenOptionsExt};
+    let mut options = std::fs::File::options();
+    let flags = rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::NOCTTY;
+    options.write(true).custom_flags(flags.bits() as i32);
+    #[cfg(not(target_os = "fuchsia"))]
+    if let Ok(name) = rustix::termios::ttyname(rustix::stdio::stdin(), Vec::new()) {
+        if let Ok(file) = options.open(std::ffi::OsStr::from_bytes(name.to_bytes())) {
+            return Ok(file);
+        }
+    }
+    options.open("/dev/tty")
+}
+
+/// One reader owns both the query and its reply. Use a private descriptor:
+/// changing the blocking mode of stdin or stdout would also affect callers.
+#[cfg(unix)]
+pub(crate) fn begin_query(
+    query: &[u8],
+    deadline: std::time::Instant,
+) -> std::io::Result<MappedMutexGuard<'static, InternalEventReader>> {
+    use std::io::{Error, ErrorKind, Write};
+    let mut reader = try_lock_internal_event_reader_for(deadline.saturating_duration_since(std::time::Instant::now()))
+        .ok_or_else(|| Error::new(ErrorKind::TimedOut, "input reader busy"))?;
+    reader.discard_pending(deadline)?;
+    query_output()?.write_all(query)?;
+    Ok(reader)
+}
+
 /// Checks if there is an [`Event`](enum.Event.html) available.
 ///
 /// Returns `Ok(true)` if an [`Event`](enum.Event.html) is available otherwise it returns `Ok(false)`.

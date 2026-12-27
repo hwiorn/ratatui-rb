@@ -34,6 +34,44 @@ RSpec.describe Ratatui::Span do
 end
 
 RSpec.describe Ratatui::Line do
+  # allium:intact-graphemes
+  it "keeps graphemes intact across styled span boundaries" do
+    red = Ratatui::Style.new.fg(:red)
+    ["é", "한", "🇰🇷", "👩‍💻", "👩🏾‍💻", "🏳️‍🌈", "क्ष", "ন্ব"].each do |cluster|
+      parts = cluster.chars
+      first = Ratatui::Span.styled(parts.shift, red)
+      spans = [first, *parts.map { |part| Ratatui::Span.raw(part) }, Ratatui::Span.raw("字")]
+      [described_class.new(spans), spans.drop(1).reduce(described_class.new([first]), :push_span)].each do |line|
+        expect(line.to_s).to eq(cluster + "字")
+        expect(line.width).to eq(described_class.raw(cluster + "字").width)
+        expect(line.spans.first.content).to eq(cluster)
+        expect(line.spans.first.style.fg).to eq(red.fg)
+        expect(line.spans.last.content).to eq("字")
+      end
+    end
+  end
+
+  it "moves only continuations across empty spans, keeping suffix styles and original values" do
+    blue = Ratatui::Style.new.fg(:blue)
+    [
+      ["a\r", "\nb", "a\r\n", "b"],
+      ["e", "́z", "é", "z"],
+      ["🇰", "🇷🇺🇸", "🇰🇷", "🇺🇸"],
+      ["🇰🇷", "🇺🇸", "🇰🇷", "🇺🇸"],
+      ["👩‍", "💻字", "👩‍💻", "字"],
+      ["क्", "षक", "क्ष", "क"]
+    ].each do |left, right, head, tail|
+      suffix = Ratatui::Span.styled(right, blue)
+      prefix = described_class.new([left, ""])
+      [described_class.new([left, "", suffix]), prefix.push_span(suffix)].each do |line|
+        expect(line.spans.map(&:content)).to eq([head, "", tail])
+        expect(line.spans.last.style.fg).to eq(blue.fg)
+      end
+      expect(prefix.spans.map(&:content)).to eq([left, ""])
+      expect(suffix.content).to eq(right)
+    end
+  end
+
   it "builds from spans" do
     line = described_class.new([Ratatui::Span.raw("a"), Ratatui::Span.raw("bc")])
     expect(line.spans.map(&:content)).to eq(["a", "bc"])
@@ -80,5 +118,29 @@ RSpec.describe Ratatui::Text do
   it "pushes a line" do
     text = described_class.raw("a").push_line(Ratatui::Line.raw("b"))
     expect(text.lines.length).to eq(2)
+  end
+end
+
+RSpec.describe "native text storage" do
+  # allium:text-memory-accounting
+  it "includes owned strings and nested spans in Ruby memory reports", skip: RUBY_ENGINE != "ruby" do
+    require "objspace"
+    body = "한é👩‍💻" * 16_384
+    values = [Ratatui::Span.raw(body), Ratatui::Line.new([body, body]), Ratatui::Text.raw("#{body}\n#{body}")]
+    values.zip([1, 2, 2]).each do |value, copies|
+      expect(ObjectSpace.memsize_of(value)).to be >= body.bytesize * copies
+    end
+  end
+
+  # allium:text-measurements
+  it "keeps an appended cluster together without changing a measured Text" do
+    text = Ratatui::Text.raw("a\n👩")
+    3.times { expect(text.width).to eq(2) }
+    longer = text.push_span(Ratatui::Span.raw("‍💻字"))
+    3.times { expect(longer.width).to eq(4) }
+    expect(longer.lines.last.spans.map(&:content)).to eq(["👩‍💻", "字"])
+    expect(text.lines.last.to_s).to eq("👩")
+    expect(text.width).to eq(2)
+    expect(longer.push_line(Ratatui::Line.raw("abcde")).width).to eq(5)
   end
 end

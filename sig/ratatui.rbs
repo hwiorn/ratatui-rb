@@ -276,6 +276,7 @@ module Ratatui
   # Owns the backend and drives rendering. `Terminal.new` uses the real
   # crossterm backend; `Terminal.test` uses a headless backend for specs.
   class Terminal
+    def self.supervise: (String executable, *String arguments) -> Process::Status
     # Raises while another terminal of the process is closing.
     def self.new: () -> Terminal
     def self.test: (Integer width, Integer height) -> Terminal

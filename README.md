@@ -20,12 +20,12 @@ From a checkout:
 
 ```sh
 gem build ratatui-rb.gemspec --strict
-gem install ./ratatui-rb-0.4.2.gem
+gem install ./ratatui-rb-0.5.0.gem
 ruby -rratatui -e 'puts Ratatui.native_version'
 ```
 
 For the published gem, use `gem install ratatui-rb` or add
-`gem "ratatui-rb", "~> 0.4.2"` to your Gemfile and run `bundle install`.
+`gem "ratatui-rb", "~> 0.5.0"` to your Gemfile and run `bundle install`.
 
 ## Your first screen
 
@@ -136,6 +136,48 @@ off; `disable_bracketed_paste` and `disable_keyboard_enhancement` do so earlier.
 On Windows pasted text arrives as keys, `enable_keyboard_enhancement` returns
 false, and releases are reported anyway. See
 [event handling](docs/concepts/event-handling.md) for the limits.
+
+On Unix, interrupted CSI and SS3 reports give way to a new control key or
+UTF-8 character. Invalid keyboard bytes are discarded, not converted to
+commands. Bracketed pastes remain a single event, with invalid UTF-8 replaced
+by U+FFFD. On Unix, paste payloads larger than 8 MiB are discarded through
+the closing marker, not replayed as keys. CSI reports are limited to 256
+bytes. The keyboard capability check shares a two-second budget across both
+replies and preserves user input in arrival order.
+
+When a grapheme spans styles in `Line.new` or `push_span`, its first character
+determines the style for the whole grapheme. The text is not normalized;
+`line.spans` can contain an empty span where a continuation moved to the left.
+
+### Screen and allocation limits
+
+`Buffer.empty`, `Buffer.filled`, `Buffer#resize` and `Terminal.test` raise
+`RangeError` above 1,048,576 cells. A fill also rejects more than 64 MiB of
+repeated symbol bytes. Failed resizes leave the previous buffer intact.
+A real terminal larger than the cell limit raises `RuntimeError` on opening
+or drawing; reduce the window size before retrying. These are per-operation
+bounds, not a total memory limit for an application.
+
+### Surviving a killed terminal application
+
+From a separate Ruby launcher on a Unix terminal, before opening any terminal:
+
+```ruby
+require "ratatui"
+status = Ratatui::Terminal.supervise(RbConfig.ruby, "app.rb")
+exit(status.exitstatus || 128 + status.termsig)
+```
+
+The parent waits for the child and restores the original console settings.
+On failure or changed echo it also ends synchronized drawing, disables mouse
+and paste reporting, leaves the alternate screen and shows the cursor.
+It resumes suspended tty output. If the output queue still has no space,
+the display reset is best-effort: shell settings take priority over waiting
+for another process to read the screen updates.
+Keep using `ensure` and `close` in the child. The launcher cannot recover if
+the OS kills both processes or the terminal disconnects. It does not pop an
+unknown keyboard enhancement stack. Run it from a normal shell, not a nested
+TUI. Interrupts to the waiting Ruby thread are deferred until the child exits.
 
 ### Waiting for input while other threads run
 

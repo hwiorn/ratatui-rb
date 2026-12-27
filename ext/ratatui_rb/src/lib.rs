@@ -19,6 +19,7 @@ mod layout;
 mod style;
 mod terminal;
 mod text;
+mod tracked_backend;
 mod widgets;
 
 /// Version of the compiled native extension, sourced from Cargo's package

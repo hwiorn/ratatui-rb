@@ -1,78 +1,1170 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 9735437988982c4ca0b96d81882bcaa31fe0aaf0..48596baed52e3c9681254f18c89f31520cfed599 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -213,6 +213,7 @@ optional = true
+ version = "1"
+ features = [
+     "std",
++    "fs",
+     "stdio",
+     "termios",
+ ]
+diff --git a/src/cursor/sys/unix.rs b/src/cursor/sys/unix.rs
+index e0c18f1a40837c72f2444d213a785cc4f019ce22..9a85b765d99df9a60e0ddda8622d0831acc13795 100644
+--- a/src/cursor/sys/unix.rs
++++ b/src/cursor/sys/unix.rs
+@@ -1,10 +1,10 @@
+ use std::{
+-    io::{self, Error, ErrorKind, Write},
+-    time::Duration,
++    io::{self, Error, ErrorKind},
++    time::{Duration, Instant},
+ };
+ 
+ use crate::{
+-    event::{filter::CursorPositionFilter, poll_internal, read_internal, InternalEvent},
++    event::{begin_query, filter::CursorPositionFilter, InternalEvent},
+     terminal::{disable_raw_mode, enable_raw_mode, sys::is_raw_mode_enabled},
+ };
+ 
+@@ -23,34 +23,32 @@ pub fn position() -> io::Result<(u16, u16)> {
+ }
+ 
+ fn read_position() -> io::Result<(u16, u16)> {
++    struct RawModeGuard;
++    impl Drop for RawModeGuard {
++        fn drop(&mut self) {
++            let _ = disable_raw_mode();
++        }
++    }
++
+     enable_raw_mode()?;
++    let guard = RawModeGuard;
+     let pos = read_position_raw();
+-    disable_raw_mode()?;
+-    pos
++    std::mem::forget(guard);
++    let disabled = disable_raw_mode();
++    match (pos, disabled) {
++        (Err(err), _) => Err(err),
++        (Ok(_), Err(err)) => Err(err),
++        (Ok(val), Ok(())) => Ok(val),
++    }
+ }
+ 
+ fn read_position_raw() -> io::Result<(u16, u16)> {
+-    // Use `ESC [ 6 n` to and retrieve the cursor position.
+-    let mut stdout = io::stdout();
+-    stdout.write_all(b"\x1B[6n")?;
+-    stdout.flush()?;
+-
+-    loop {
+-        match poll_internal(Some(Duration::from_millis(2000)), &CursorPositionFilter) {
+-            Ok(true) => {
+-                if let Ok(InternalEvent::CursorPosition(x, y)) =
+-                    read_internal(&CursorPositionFilter)
+-                {
+-                    return Ok((x, y));
+-                }
+-            }
+-            Ok(false) => {
+-                return Err(Error::new(
+-                    ErrorKind::Other,
+-                    "The cursor position could not be read within a normal duration",
+-                ));
+-            }
+-            Err(_) => {}
++    let deadline = Instant::now() + Duration::from_secs(2);
++    let mut reader = begin_query(b"\x1b[6n", deadline)?;
++    if reader.poll(Some(deadline.saturating_duration_since(Instant::now())), &CursorPositionFilter)? {
++        if let InternalEvent::CursorPosition(x, y) = reader.read(&CursorPositionFilter)? {
++            return Ok((x, y));
+         }
+     }
++    Err(Error::new(ErrorKind::TimedOut, "cursor position unavailable"))
+ }
+diff --git a/src/event/read.rs b/src/event/read.rs
+index d1ac2e17fff68b6180f595f8c1d5c1ee37e7eed0..b9f9e8feb7fc0d916ab36f0f02d22f605ca3166a 100644
+--- a/src/event/read.rs
++++ b/src/event/read.rs
+@@ -12,7 +12,6 @@ use crate::event::{filter::Filter, source::EventSource, timeout::PollTimeout, In
+ pub(crate) struct InternalEventReader {
+     events: VecDeque<InternalEvent>,
+     source: Option<Box<dyn EventSource>>,
+-    skipped_events: Vec<InternalEvent>,
+ }
+ 
+ impl Default for InternalEventReader {
+@@ -27,12 +26,56 @@ impl Default for InternalEventReader {
+         InternalEventReader {
+             source,
+             events: VecDeque::with_capacity(32),
+-            skipped_events: Vec::with_capacity(32),
+         }
+     }
+ }
+ 
++// A query may need to pass user input to reach its reply. Stop looking
++// ahead instead of buffering arbitrarily many keys or multi-megabyte pastes.
++// Never truncate a public event: a single paste can exceed this budget.
++fn check_read_ahead(count: usize, bytes: usize) -> io::Result<()> {
++    if count >= 4096 || bytes >= 1024 * 1024 {
++        Err(io::Error::new(io::ErrorKind::WouldBlock, "pending input takes priority"))
++    } else {
++        Ok(())
++    }
++}
++
++fn paste_bytes(event: &InternalEvent) -> usize {
++    match event {
++        #[cfg(feature = "bracketed-paste")]
++        InternalEvent::Event(crate::event::Event::Paste(text)) => text.capacity(),
++        _ => 0,
++    }
++}
++
+ impl InternalEventReader {
++    /// Clear stale replies, including those behind ordinary queued events.
++    #[cfg(unix)]
++    pub(crate) fn discard_pending(&mut self, deadline: std::time::Instant) -> io::Result<()> {
++        self.events.retain(|event| matches!(event, InternalEvent::Event(_)));
++        let mut bytes = self.events.iter().map(paste_bytes).sum();
++        let source = self.source.as_mut().ok_or_else(|| {
++            io::Error::new(io::ErrorKind::Other, "Failed to initialize input reader")
++        })?;
++        let mut wait = Duration::ZERO;
++        while std::time::Instant::now() < deadline {
++            check_read_ahead(self.events.len(), bytes)?;
++            match source.try_read(Some(std::mem::take(&mut wait)))? {
++                Some(event @ InternalEvent::Event(_)) => {
++                    bytes += paste_bytes(&event);
++                    self.events.push_back(event);
++                }
++                Some(_) => {}
++                None if source.ready_for_query()? => return Ok(()),
++                // A split character, escape or paste precedes the query. Wait
++                // for its continuation, not a busy loop or a reply inside it.
++                None => wait = deadline.saturating_duration_since(std::time::Instant::now()),
++            }
++        }
++        Err(io::Error::new(io::ErrorKind::TimedOut, "input queue did not settle"))
++    }
++
+     /// Returns a `Waker` allowing to wake/force the `poll` method to return `Ok(false)`.
+     #[cfg(feature = "event-stream")]
+     pub(crate) fn waker(&self) -> Waker {
+@@ -43,52 +86,39 @@ impl InternalEventReader {
+     where
+         F: Filter,
+     {
++        let mut bytes = 0;
+         for event in &self.events {
+             if filter.eval(event) {
+                 return Ok(true);
+             }
++            bytes += paste_bytes(event);
+         }
+ 
+-        let event_source = match self.source.as_mut() {
+-            Some(source) => source,
+-            None => {
+-                return Err(std::io::Error::new(
+-                    std::io::ErrorKind::Other,
+-                    "Failed to initialize input reader",
+-                ))
+-            }
+-        };
+-
+-        let poll_timeout = PollTimeout::new(timeout);
+-
++        let event_source = self.source.as_mut().ok_or_else(|| {
++            io::Error::new(io::ErrorKind::Other, "Failed to initialize input reader")
++        })?;
++        let timeout = PollTimeout::new(timeout);
+         loop {
+-            let maybe_event = match event_source.try_read(poll_timeout.leftover()) {
+-                Ok(None) => None,
++            check_read_ahead(self.events.len(), bytes)?;
++            match event_source.try_read(timeout.leftover()) {
++                Ok(None) => return Ok(false),
+                 Ok(Some(event)) => {
+-                    if filter.eval(&event) {
+-                        Some(event)
+-                    } else {
+-                        self.skipped_events.push(event);
+-                        None
++                    let matched = filter.eval(&event);
++                    // No other query owns the reader. An unmatched internal
++                    // reply is unsolicited and must not answer a future query.
++                    if matched || matches!(event, InternalEvent::Event(_)) {
++                        bytes += paste_bytes(&event);
++                        self.events.push_back(event);
+                     }
+-                }
+-                Err(e) => {
+-                    if e.kind() == io::ErrorKind::Interrupted {
+-                        return Ok(false);
++                    if matched {
++                        return Ok(true);
+                     }
+-
+-                    return Err(e);
+-                }
+-            };
+-
+-            if poll_timeout.elapsed() || maybe_event.is_some() {
+-                self.events.extend(self.skipped_events.drain(..));
+-
+-                if let Some(event) = maybe_event {
+-                    self.events.push_front(event);
+-                    return Ok(true);
+                 }
++                Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok(false),
++                Err(e) => return Err(e),
++            }
+ 
++            if timeout.elapsed() {
+                 return Ok(false);
+             }
+         }
+@@ -98,26 +128,11 @@ impl InternalEventReader {
+     where
+         F: Filter,
+     {
+-        let mut skipped_events = VecDeque::new();
+-
+         loop {
+-            while let Some(event) = self.events.pop_front() {
+-                if filter.eval(&event) {
+-                    while let Some(event) = skipped_events.pop_front() {
+-                        self.events.push_back(event);
+-                    }
+-
+-                    return Ok(event);
+-                } else {
+-                    // We can not directly write events back to `self.events`.
+-                    // If we did, we would put our self's into an endless loop
+-                    // that would enqueue -> dequeue -> enqueue etc.
+-                    // This happens because `poll` in this function will always return true if there are events in it's.
+-                    // And because we just put the non-fulfilling event there this is going to be the case.
+-                    // Instead we can store them into the temporary buffer,
+-                    // and then when the filter is fulfilled write all events back in order.
+-                    skipped_events.push_back(event);
+-                }
++            // Takes the first match and leaves every other event where it is.
++            let matched = self.events.iter().position(|event| filter.eval(event));
++            if let Some(event) = matched.and_then(|index| self.events.remove(index)) {
++                return Ok(event);
+             }
+ 
+             let _ = self.poll(None, filter)?;
+@@ -148,7 +163,6 @@ mod tests {
+         let mut reader = InternalEventReader {
+             events: VecDeque::new(),
+             source: None,
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert!(reader.poll(None, &InternalEventFilter).is_err());
+@@ -165,7 +179,6 @@ mod tests {
+         let mut reader = InternalEventReader {
+             events: vec![InternalEvent::Event(Event::Resize(10, 10))].into(),
+             source: None,
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert!(reader.poll(None, &InternalEventFilter).unwrap());
+@@ -181,7 +194,6 @@ mod tests {
+             ]
+             .into(),
+             source: None,
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert!(reader.poll(None, &CursorPositionFilter).unwrap());
+@@ -194,7 +206,6 @@ mod tests {
+         let mut reader = InternalEventReader {
+             events: vec![EVENT].into(),
+             source: None,
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert_eq!(reader.read(&InternalEventFilter).unwrap(), EVENT);
+@@ -208,7 +219,6 @@ mod tests {
+         let mut reader = InternalEventReader {
+             events: vec![InternalEvent::Event(Event::Resize(10, 10)), CURSOR_EVENT].into(),
+             source: None,
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert_eq!(reader.read(&CursorPositionFilter).unwrap(), CURSOR_EVENT);
+@@ -223,7 +233,6 @@ mod tests {
+         let mut reader = InternalEventReader {
+             events: vec![SKIPPED_EVENT, CURSOR_EVENT].into(),
+             source: None,
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert_eq!(reader.read(&CursorPositionFilter).unwrap(), CURSOR_EVENT);
+@@ -237,7 +246,6 @@ mod tests {
+         let mut reader = InternalEventReader {
+             events: VecDeque::new(),
+             source: Some(Box::new(source)),
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert!(!reader
+@@ -252,7 +260,6 @@ mod tests {
+         let mut reader = InternalEventReader {
+             events: VecDeque::new(),
+             source: Some(Box::new(source)),
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert!(reader.poll(None, &InternalEventFilter).unwrap());
+@@ -270,7 +277,6 @@ mod tests {
+         let mut reader = InternalEventReader {
+             events: VecDeque::new(),
+             source: Some(Box::new(source)),
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert_eq!(reader.read(&InternalEventFilter).unwrap(), EVENT);
+@@ -285,7 +291,6 @@ mod tests {
+         let mut reader = InternalEventReader {
+             events: VecDeque::new(),
+             source: Some(Box::new(source)),
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert_eq!(reader.read(&InternalEventFilter).unwrap(), EVENT);
+@@ -302,7 +307,6 @@ mod tests {
+         let mut reader = InternalEventReader {
+             events: VecDeque::new(),
+             source: Some(Box::new(source)),
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert_eq!(reader.read(&InternalEventFilter).unwrap(), EVENT);
+@@ -318,7 +322,6 @@ mod tests {
+         let mut reader = InternalEventReader {
+             events: VecDeque::new(),
+             source: Some(Box::new(FakeSource::new(&[]))),
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert_eq!(
+@@ -335,7 +338,6 @@ mod tests {
+         let mut reader = InternalEventReader {
+             events: VecDeque::new(),
+             source: Some(Box::new(FakeSource::new(&[]))),
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert_eq!(
+@@ -356,7 +358,6 @@ mod tests {
+         let mut reader = InternalEventReader {
+             events: VecDeque::new(),
+             source: Some(Box::new(source)),
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert_eq!(reader.read(&InternalEventFilter).unwrap(), EVENT);
+@@ -375,7 +376,6 @@ mod tests {
+         let mut reader = InternalEventReader {
+             events: VecDeque::new(),
+             source: Some(Box::new(source)),
+-            skipped_events: Vec::with_capacity(32),
+         };
+ 
+         assert_eq!(reader.read(&InternalEventFilter).unwrap(), EVENT);
+@@ -383,6 +383,62 @@ mod tests {
+         assert_eq!(reader.read(&InternalEventFilter).unwrap(), EVENT);
+     }
+ 
++    #[cfg(unix)]
++    fn reader_with(input: &[InternalEvent]) -> InternalEventReader {
++        InternalEventReader {
++            events: VecDeque::new(),
++            source: Some(Box::new(FakeSource::with_events(input))),
++        }
++    }
++
++    #[cfg(unix)]
++    #[test]
++    fn unsolicited_replies_do_not_accumulate() {
++        use super::super::filter::EventFilter;
++        let mut input = vec![InternalEvent::CursorPosition(1, 2); 4096];
++        input.push(InternalEvent::PrimaryDeviceAttributes);
++        let key = InternalEvent::Event(Event::Resize(3, 4));
++        input.push(key.clone());
++        let mut reader = reader_with(&input);
++        assert_eq!(reader.read(&EventFilter).unwrap(), key);
++        assert!(reader.events.is_empty());
++    }
++
++    #[cfg(unix)]
++    #[test]
++    fn probe_stops_reading_ahead_but_preserves_input() {
++        use super::super::filter::{EventFilter, KeyboardEnhancementFlagsFilter};
++        let mut input: Vec<_> = (0..8192).map(|i| InternalEvent::Event(Event::Resize(i, 1))).collect();
++        input.push(InternalEvent::PrimaryDeviceAttributes);
++        for preflight in [true, false] {
++            let mut reader = reader_with(&input);
++            let filter = KeyboardEnhancementFlagsFilter;
++            let result = if preflight {
++                reader.discard_pending(std::time::Instant::now() + Duration::from_secs(2))
++            } else {
++                reader.poll(Some(Duration::from_secs(2)), &filter).map(|_| ())
++            };
++            assert!(result.is_err());
++            assert!(reader.events.len() <= 4096);
++            for event in &input[..8192] {
++                assert_eq!(&reader.read(&EventFilter).unwrap(), event);
++            }
++        }
++    }
++
++    #[cfg(all(unix, feature = "bracketed-paste"))]
++    #[test]
++    fn probe_never_queues_many_large_pastes() {
++        use super::super::filter::{EventFilter, KeyboardEnhancementFlagsFilter};
++        let paste = InternalEvent::Event(Event::Paste("x".repeat(1024 * 1024)));
++        let input = [paste.clone(), paste.clone(), InternalEvent::PrimaryDeviceAttributes];
++        let mut reader = reader_with(&input);
++        assert!(reader.poll(Some(Duration::from_secs(2)), &KeyboardEnhancementFlagsFilter).is_err());
++        assert_eq!(reader.events.len(), 1);
++        assert_eq!(reader.read(&EventFilter).unwrap(), paste);
++        assert_eq!(reader.read(&EventFilter).unwrap(), paste);
++    }
++
+     #[derive(Default)]
+     struct FakeSource {
+         events: VecDeque<InternalEvent>,
 diff --git a/src/event/source/unix/mio.rs b/src/event/source/unix/mio.rs
-index 1c6f9437b3c99707013cd00193c35fdb189d0987..f9b6f60d220318a498aeb5861ec2ff9143cfa242 100644
+index 1c6f9437b3c99707013cd00193c35fdb189d0987..40e981b566b7f5e7f7bce8e1a884a0a3e9a3e700 100644
 --- a/src/event/source/unix/mio.rs
 +++ b/src/event/source/unix/mio.rs
-@@ -6,7 +6,10 @@ use signal_hook_mio::v1_0::Signals;
+@@ -1,4 +1,4 @@
+-use std::{collections::VecDeque, io, time::Duration};
++use std::{io, time::Duration};
+ 
+ use mio::{unix::SourceFd, Events, Interest, Poll, Token};
+ use signal_hook_mio::v1_0::Signals;
+@@ -6,7 +6,12 @@ use signal_hook_mio::v1_0::Signals;
  #[cfg(feature = "event-stream")]
  use crate::event::sys::Waker;
  use crate::event::{
 -    source::EventSource, sys::unix::parse::parse_event, timeout::PollTimeout, Event, InternalEvent,
-+    source::EventSource,
-+    sys::unix::parse::{cuts_off_report, parse_event},
++    source::{
++        unix::parser::{input_pending, Parser},
++        EventSource,
++    },
 +    timeout::PollTimeout,
 +    Event, InternalEvent,
  };
  use crate::terminal::sys::file_descriptor::{tty_fd, FileDesc};
  
-@@ -199,8 +202,19 @@ impl Parser {
-         for (idx, byte) in buffer.iter().enumerate() {
-             let more = idx + 1 < buffer.len() || more;
+@@ -25,6 +30,7 @@ pub(crate) struct UnixInternalEventSource {
+     poll: Poll,
+     events: Events,
+     parser: Parser,
++    pending: bool,
+     tty_buffer: [u8; TTY_BUFFER_SIZE],
+     tty_fd: FileDesc<'static>,
+     signals: Signals,
+@@ -33,6 +39,33 @@ pub(crate) struct UnixInternalEventSource {
+ }
  
-+            if cuts_off_report(&self.buffer, *byte) {
-+                self.buffer.clear();
+ impl UnixInternalEventSource {
++    // Mio is edge triggered: keep readiness across calls when we stop early.
++    fn read_pending(&mut self, timeout: &PollTimeout) -> io::Result<Option<InternalEvent>> {
++        while self.pending {
++            match self.tty_fd.read(&mut self.tty_buffer) {
++                Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
++                Ok(n) => {
++                    let pending = input_pending(&self.tty_fd);
++                    self.pending = pending.as_ref().copied().unwrap_or(false);
++                    self.parser.advance(&self.tty_buffer[..n], self.pending);
++                    if let Err(e) = pending {
++                        return Err(e);
++                    }
++                    if let Some(event) = self.parser.next() {
++                        return Ok(Some(event));
++                    }
++                }
++                Err(e) if e.kind() == io::ErrorKind::WouldBlock => self.pending = false,
++                Err(e) if e.kind() == io::ErrorKind::Interrupted && !timeout.elapsed() => {}
++                Err(e) => return Err(e),
 +            }
-             self.buffer.push(*byte);
++            if timeout.elapsed() {
++                break;
++            }
++        }
++        Ok(None)
++    }
++
+     pub fn new() -> io::Result<Self> {
+         UnixInternalEventSource::from_file_descriptor(tty_fd()?)
+     }
+@@ -55,6 +88,7 @@ impl UnixInternalEventSource {
+             poll,
+             events: Events::with_capacity(3),
+             parser: Parser::default(),
++            pending: false,
+             tty_buffer: [0u8; TTY_BUFFER_SIZE],
+             tty_fd: input_fd,
+             signals,
+@@ -65,12 +99,22 @@ impl UnixInternalEventSource {
+ }
  
-+            // Two escapes are two keys, or Esc before a sequence of its own:
-+            // give the first and go on with the second.
-+            if self.buffer == b"\x1B\x1B" {
-+                let esc = crate::event::Event::Key(crate::event::KeyCode::Esc.into());
-+                self.internal_events.push_back(InternalEvent::Event(esc));
-+                self.buffer.pop();
+ impl EventSource for UnixInternalEventSource {
++    fn ready_for_query(&self) -> io::Result<bool> {
++        self.parser.ready_for_query(&self.tty_fd)
++    }
++
+     fn try_read(&mut self, timeout: Option<Duration>) -> io::Result<Option<InternalEvent>> {
+         if let Some(event) = self.parser.next() {
+             return Ok(Some(event));
+         }
+ 
+         let timeout = PollTimeout::new(timeout);
++        if self.pending {
++            let event = self.read_pending(&timeout)?;
++            if event.is_some() || timeout.elapsed() {
++                return Ok(event);
++            }
++        }
+ 
+         loop {
+             if let Err(e) = self.poll.poll(&mut self.events, timeout.leftover()) {
+@@ -89,36 +133,16 @@ impl EventSource for UnixInternalEventSource {
+                 return Ok(None);
+             }
+ 
++            let mut tty_closed = false;
++            for event in self.events.iter() {
++                if event.token() == TTY_TOKEN {
++                    self.pending = true;
++                    tty_closed = event.is_read_closed() || event.is_error();
++                }
++            }
+             for token in self.events.iter().map(|x| x.token()) {
+                 match token {
+-                    TTY_TOKEN => {
+-                        loop {
+-                            match self.tty_fd.read(&mut self.tty_buffer) {
+-                                Ok(read_count) => {
+-                                    if read_count > 0 {
+-                                        self.parser.advance(
+-                                            &self.tty_buffer[..read_count],
+-                                            read_count == TTY_BUFFER_SIZE,
+-                                        );
+-                                    }
+-                                }
+-                                Err(e) => {
+-                                    // No more data to read at the moment. We will receive another event
+-                                    if e.kind() == io::ErrorKind::WouldBlock {
+-                                        break;
+-                                    }
+-                                    // once more data is available to read.
+-                                    else if e.kind() == io::ErrorKind::Interrupted {
+-                                        continue;
+-                                    }
+-                                }
+-                            };
+-
+-                            if let Some(event) = self.parser.next() {
+-                                return Ok(Some(event));
+-                            }
+-                        }
+-                    }
++                    TTY_TOKEN => {}
+                     SIGNAL_TOKEN => {
+                         if self.signals.pending().next() == Some(signal_hook::consts::SIGWINCH) {
+                             // TODO Should we remove tput?
+@@ -145,6 +169,14 @@ impl EventSource for UnixInternalEventSource {
+                 }
+             }
+ 
++            if let Some(event) = self.read_pending(&timeout)? {
++                return Ok(Some(event));
 +            }
 +
-             match parse_event(&self.buffer, more) {
-                 Ok(Some(ie)) => {
-                     self.internal_events.push_back(ie);
++            if tty_closed {
++                return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
++            }
++
+             // Processing above can take some time, check if timeout expired
+             if timeout.elapsed() {
+                 return Ok(None);
+@@ -157,73 +189,3 @@ impl EventSource for UnixInternalEventSource {
+         self.waker.clone()
+     }
+ }
+-
+-//
+-// Following `Parser` structure exists for two reasons:
+-//
+-//  * mimic anes Parser interface
+-//  * move the advancing, parsing, ... stuff out of the `try_read` method
+-//
+-#[derive(Debug)]
+-struct Parser {
+-    buffer: Vec<u8>,
+-    internal_events: VecDeque<InternalEvent>,
+-}
+-
+-impl Default for Parser {
+-    fn default() -> Self {
+-        Parser {
+-            // This buffer is used for -> 1 <- ANSI escape sequence. Are we
+-            // aware of any ANSI escape sequence that is bigger? Can we make
+-            // it smaller?
+-            //
+-            // Probably not worth spending more time on this as "there's a plan"
+-            // to use the anes crate parser.
+-            buffer: Vec::with_capacity(256),
+-            // TTY_BUFFER_SIZE is 1_024 bytes. How many ANSI escape sequences can
+-            // fit? What is an average sequence length? Let's guess here
+-            // and say that the average ANSI escape sequence length is 8 bytes. Thus
+-            // the buffer size should be 1024/8=128 to avoid additional allocations
+-            // when processing large amounts of data.
+-            //
+-            // There's no need to make it bigger, because when you look at the `try_read`
+-            // method implementation, all events are consumed before the next TTY_BUFFER
+-            // is processed -> events pushed.
+-            internal_events: VecDeque::with_capacity(128),
+-        }
+-    }
+-}
+-
+-impl Parser {
+-    fn advance(&mut self, buffer: &[u8], more: bool) {
+-        for (idx, byte) in buffer.iter().enumerate() {
+-            let more = idx + 1 < buffer.len() || more;
+-
+-            self.buffer.push(*byte);
+-
+-            match parse_event(&self.buffer, more) {
+-                Ok(Some(ie)) => {
+-                    self.internal_events.push_back(ie);
+-                    self.buffer.clear();
+-                }
+-                Ok(None) => {
+-                    // Event can't be parsed, because we don't have enough bytes for
+-                    // the current sequence. Keep the buffer and process next bytes.
+-                }
+-                Err(_) => {
+-                    // Event can't be parsed (not enough parameters, parameter is not a number, ...).
+-                    // Clear the buffer and continue with another sequence.
+-                    self.buffer.clear();
+-                }
+-            }
+-        }
+-    }
+-}
+-
+-impl Iterator for Parser {
+-    type Item = InternalEvent;
+-
+-    fn next(&mut self) -> Option<Self::Item> {
+-        self.internal_events.pop_front()
+-    }
+-}
 diff --git a/src/event/source/unix/tty.rs b/src/event/source/unix/tty.rs
-index 893dcd034c400b7c0739731b74dd170508eb0261..c8b485f4c46fa8eac463e5b87f9f2e637a8e8661 100644
+index 893dcd034c400b7c0739731b74dd170508eb0261..e83c88702066d0755078174b29aebf82abf6cf45 100644
 --- a/src/event/source/unix/tty.rs
 +++ b/src/event/source/unix/tty.rs
-@@ -13,7 +13,11 @@ use filedescriptor::{poll, pollfd, POLLIN};
+@@ -1,6 +1,6 @@
+ #[cfg(feature = "libc")]
+ use std::os::unix::prelude::AsRawFd;
+-use std::{collections::VecDeque, io, os::unix::net::UnixStream, time::Duration};
++use std::{io, os::unix::net::UnixStream, time::Duration};
+ 
+ #[cfg(not(feature = "libc"))]
+ use rustix::fd::{AsFd, AsRawFd};
+@@ -13,7 +13,13 @@ use filedescriptor::{poll, pollfd, POLLIN};
  
  #[cfg(feature = "event-stream")]
  use crate::event::sys::Waker;
 -use crate::event::{source::EventSource, sys::unix::parse::parse_event, InternalEvent};
 +use crate::event::{
-+    source::EventSource,
-+    sys::unix::parse::{cuts_off_report, parse_event},
++    source::{
++        unix::parser::{input_pending, Parser},
++        EventSource,
++    },
 +    InternalEvent,
 +};
  use crate::terminal::sys::file_descriptor::{tty_fd, FileDesc};
  
  /// Holds a prototypical Waker and a receiver we can wait on when doing select().
-@@ -248,8 +252,19 @@ impl Parser {
-         for (idx, byte) in buffer.iter().enumerate() {
-             let more = idx + 1 < buffer.len() || more;
+@@ -99,6 +105,10 @@ fn read_complete(fd: &FileDesc, buf: &mut [u8]) -> io::Result<usize> {
+ }
  
-+            if cuts_off_report(&self.buffer, *byte) {
-+                self.buffer.clear();
-+            }
-             self.buffer.push(*byte);
- 
-+            // Two escapes are two keys, or Esc before a sequence of its own:
-+            // give the first and go on with the second.
-+            if self.buffer == b"\x1B\x1B" {
-+                let esc = crate::event::Event::Key(crate::event::KeyCode::Esc.into());
-+                self.internal_events.push_back(InternalEvent::Event(esc));
-+                self.buffer.pop();
-+            }
+ impl EventSource for UnixInternalEventSource {
++    fn ready_for_query(&self) -> io::Result<bool> {
++        self.parser.ready_for_query(&self.tty)
++    }
 +
-             match parse_event(&self.buffer, more) {
-                 Ok(Some(ie)) => {
-                     self.internal_events.push_back(ie);
+     fn try_read(&mut self, timeout: Option<Duration>) -> io::Result<Option<InternalEvent>> {
+         let timeout = PollTimeout::new(timeout);
+ 
+@@ -123,7 +133,7 @@ impl EventSource for UnixInternalEventSource {
+             make_pollfd(&self.wake_pipe.receiver),
+         ];
+ 
+-        while timeout.leftover().map_or(true, |t| !t.is_zero()) {
++        loop {
+             // check if there are buffered events from the last read
+             if let Some(event) = self.parser.next() {
+                 return Ok(Some(event));
+@@ -146,23 +156,35 @@ impl EventSource for UnixInternalEventSource {
+             };
+             if fds[0].revents & POLLIN != 0 {
+                 loop {
+-                    let read_count = read_complete(&self.tty, &mut self.tty_buffer)?;
+-                    if read_count > 0 {
+-                        self.parser.advance(
+-                            &self.tty_buffer[..read_count],
+-                            read_count == TTY_BUFFER_SIZE,
+-                        );
++                    let count = match self.tty.read(&mut self.tty_buffer) {
++                        Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
++                        Ok(count) => count,
++                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
++                        Err(e) if e.kind() == io::ErrorKind::Interrupted && !timeout.elapsed() => continue,
++                        Err(e) => return Err(e),
++                    };
++                    let more = input_pending(&self.tty);
++                    let has_more = more.as_ref().copied().unwrap_or(false);
++                    self.parser.advance(&self.tty_buffer[..count], has_more);
++                    if let Err(e) = more {
++                        return Err(e);
+                     }
+ 
+                     if let Some(event) = self.parser.next() {
+                         return Ok(Some(event));
+                     }
+ 
+-                    if read_count == 0 {
++                    // Another read could block past the timeout; poll again.
++                    if !has_more || timeout.elapsed() {
+                         break;
+                     }
+                 }
+             }
++            // HUP, ERR or an invalid descriptor stay ready indefinitely.
++            // Deliver buffered events before reporting a closed terminal.
++            if fds[0].revents & !POLLIN != 0 {
++                return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
++            }
+             if fds[1].revents & POLLIN != 0 {
+                 #[cfg(feature = "libc")]
+                 let fd = FileDesc::new(self.winch_signal_receiver.as_raw_fd(), false);
+@@ -197,8 +219,10 @@ impl EventSource for UnixInternalEventSource {
+                     "Poll operation was woken up by `Waker::wake`",
+                 ));
+             }
++            if timeout.elapsed() {
++                return Ok(None);
++            }
+         }
+-        Ok(None)
+     }
+ 
+     #[cfg(feature = "event-stream")]
+@@ -206,73 +230,3 @@ impl EventSource for UnixInternalEventSource {
+         self.wake_pipe.waker.clone()
+     }
+ }
+-
+-//
+-// Following `Parser` structure exists for two reasons:
+-//
+-//  * mimic anes Parser interface
+-//  * move the advancing, parsing, ... stuff out of the `try_read` method
+-//
+-#[derive(Debug)]
+-struct Parser {
+-    buffer: Vec<u8>,
+-    internal_events: VecDeque<InternalEvent>,
+-}
+-
+-impl Default for Parser {
+-    fn default() -> Self {
+-        Parser {
+-            // This buffer is used for -> 1 <- ANSI escape sequence. Are we
+-            // aware of any ANSI escape sequence that is bigger? Can we make
+-            // it smaller?
+-            //
+-            // Probably not worth spending more time on this as "there's a plan"
+-            // to use the anes crate parser.
+-            buffer: Vec::with_capacity(256),
+-            // TTY_BUFFER_SIZE is 1_024 bytes. How many ANSI escape sequences can
+-            // fit? What is an average sequence length? Let's guess here
+-            // and say that the average ANSI escape sequence length is 8 bytes. Thus
+-            // the buffer size should be 1024/8=128 to avoid additional allocations
+-            // when processing large amounts of data.
+-            //
+-            // There's no need to make it bigger, because when you look at the `try_read`
+-            // method implementation, all events are consumed before the next TTY_BUFFER
+-            // is processed -> events pushed.
+-            internal_events: VecDeque::with_capacity(128),
+-        }
+-    }
+-}
+-
+-impl Parser {
+-    fn advance(&mut self, buffer: &[u8], more: bool) {
+-        for (idx, byte) in buffer.iter().enumerate() {
+-            let more = idx + 1 < buffer.len() || more;
+-
+-            self.buffer.push(*byte);
+-
+-            match parse_event(&self.buffer, more) {
+-                Ok(Some(ie)) => {
+-                    self.internal_events.push_back(ie);
+-                    self.buffer.clear();
+-                }
+-                Ok(None) => {
+-                    // Event can't be parsed, because we don't have enough bytes for
+-                    // the current sequence. Keep the buffer and process next bytes.
+-                }
+-                Err(_) => {
+-                    // Event can't be parsed (not enough parameters, parameter is not a number, ...).
+-                    // Clear the buffer and continue with another sequence.
+-                    self.buffer.clear();
+-                }
+-            }
+-        }
+-    }
+-}
+-
+-impl Iterator for Parser {
+-    type Item = InternalEvent;
+-
+-    fn next(&mut self) -> Option<Self::Item> {
+-        self.internal_events.pop_front()
+-    }
+-}
+diff --git a/src/event/source/unix.rs b/src/event/source/unix.rs
+index 84966c1ce9a1c78f767267f6fb3012d9618a3fd9..bb84d8d9573ba456f1e984dc3d9c78ec1bb06d6a 100644
+--- a/src/event/source/unix.rs
++++ b/src/event/source/unix.rs
+@@ -9,3 +9,292 @@ pub(crate) use self::tty::UnixInternalEventSource;
+ 
+ #[cfg(not(feature = "use-dev-tty"))]
+ pub(crate) use self::mio::UnixInternalEventSource;
++
++mod parser {
++    use std::{collections::VecDeque, io};
++
++    use crate::event::{
++        sys::unix::parse::parse_event,
++        Event, InternalEvent, KeyCode,
++    };
++    use crate::terminal::sys::file_descriptor::FileDesc;
++
++    #[cfg(feature = "bracketed-paste")]
++    const MAX_PASTE: usize = 8 * 1024 * 1024;
++    #[cfg(feature = "bracketed-paste")]
++    const PASTE_END: &[u8] = b"\x1B[201~";
++    const PASTE_START: &[u8] = b"\x1B[200~";
++
++    /// Longest report that is kept. A CSI report that grows past it is dropped up
++    /// to its final byte, without being stored.
++    const MAX_REPORT_LEN: usize = 256;
++
++    /// Whether input is already waiting in `fd`, without reading or waiting for it.
++    pub(super) fn input_pending(fd: &FileDesc<'_>) -> io::Result<bool> {
++        // SAFETY: the descriptor stays open for as long as `fd` is borrowed.
++        #[cfg(feature = "libc")]
++        let fd = unsafe { rustix::fd::BorrowedFd::borrow_raw(fd.raw_fd()) };
++
++        Ok(rustix::io::ioctl_fionread(fd)? > 0)
++    }
++
++    /// Whether `byte` is typed input that ends the unfinished X10 mouse report in
++    /// `buffer`. Its coordinates are raw bytes: high ones are large positions, and
++    /// NUL is what xterm sends for a position it cannot encode.
++    fn cuts_off_mouse_report(buffer: &[u8], byte: u8) -> bool {
++        buffer.starts_with(b"\x1B[M") && byte != 0 && byte < 0x20
++    }
++
++    /// Whether `byte` makes the unfinished character in `buffer`, plain or after
++    /// Alt's Esc, invalid UTF-8.
++    fn breaks_utf8(buffer: &[u8], byte: u8) -> bool {
++        let scalar = buffer.strip_prefix(b"\x1B").unwrap_or(buffer);
++        if !matches!(scalar.first(), Some(0xC0..=0xFF)) || scalar.len() >= 4 {
++            return false;
++        }
++
++        let mut bytes = [0; 4];
++        bytes[..scalar.len()].copy_from_slice(scalar);
++        bytes[scalar.len()] = byte;
++        matches!(std::str::from_utf8(&bytes[..=scalar.len()]), Err(e) if e.error_len().is_some())
++    }
++
++    /// Whether `buffer` ends inside the parameters of a CSI report, where no event
++    /// can be complete yet.
++    fn in_report_parameters(buffer: &[u8]) -> bool {
++        buffer.starts_with(b"\x1B[")
++            && !buffer.starts_with(PASTE_START)
++            && matches!(buffer.get(2), Some(0x20..=0x3F))
++            && matches!(buffer.last(), Some(0x20..=0x3F))
++    }
++
++    #[derive(Debug)]
++    enum StringReply {
++        Osc,
++        DcsOrApc,
++    }
++
++    //
++    // Following `Parser` structure exists for two reasons:
++    //
++    //  * mimic anes Parser interface
++    //  * move the advancing, parsing, ... stuff out of the `try_read` method
++    //
++    #[derive(Debug)]
++    pub(super) struct Parser {
++        buffer: Vec<u8>,
++        internal_events: VecDeque<InternalEvent>,
++        /// Set while the rest of an oversized report is being dropped.
++        discarding: bool,
++        /// Only the kind and a possible ST prefix are retained, never the body.
++        reply: Option<StringReply>,
++        #[cfg(feature = "bracketed-paste")]
++        dropping_paste: bool,
++    }
++
++    impl Default for Parser {
++        fn default() -> Self {
++            Parser {
++                // This buffer is used for -> 1 <- ANSI escape sequence, or one
++                // bracketed paste.
++                buffer: Vec::with_capacity(MAX_REPORT_LEN),
++                // TTY_BUFFER_SIZE is 1_024 bytes. How many ANSI escape sequences can
++                // fit? What is an average sequence length? Let's guess here
++                // and say that the average ANSI escape sequence length is 8 bytes. Thus
++                // the buffer size should be 1024/8=128 to avoid additional allocations
++                // when processing large amounts of data.
++                internal_events: VecDeque::with_capacity(128),
++                discarding: false,
++                reply: None,
++                #[cfg(feature = "bracketed-paste")]
++                dropping_paste: false,
++            }
++        }
++    }
++
++    impl Parser {
++        pub(super) fn ready_for_query(&self, fd: &FileDesc<'_>) -> io::Result<bool> {
++            #[cfg(feature = "bracketed-paste")]
++            if self.dropping_paste {
++                return Ok(false);
++            }
++            Ok(self.reply.is_none() && self.buffer.is_empty() && !self.discarding && !input_pending(fd)?)
++        }
++
++        // Recognize only device response headers, not arbitrary Alt keys. If
++        // the header fails, replay the short ASCII candidate as ordinary keys.
++        fn string_header(&mut self, more: bool) -> bool {
++            let candidate = self.buffer.as_slice();
++            let reply = match candidate {
++                [0x1B, b']' | b'P' | b'_'] => return more,
++                [0x1B, b']', digits @ .., b';']
++                    if (1..=5).contains(&digits.len()) && digits.iter().all(u8::is_ascii_digit) =>
++                {
++                    StringReply::Osc
++                }
++                [0x1B, b']', digits @ ..]
++                    if digits.len() <= 5 && digits.iter().all(u8::is_ascii_digit) => return true,
++                b"\x1BP>" | [0x1B, b'P', b'0' | b'1']
++                | [0x1B, b'P', b'0' | b'1', b'$' | b'+'] => return true,
++                b"\x1BP>|" | [0x1B, b'P', b'0' | b'1', b'$' | b'+', b'r']
++                | b"\x1B_G" => StringReply::DcsOrApc,
++                [0x1B, b']' | b'P' | b'_', ..] => {
++                    if let Ok(Some(alt)) = parse_event(&candidate[..2], false) {
++                        self.internal_events.push_back(alt);
++                    }
++                    for byte in &candidate[2..candidate.len() - 1] {
++                        if let Ok(Some(key)) = parse_event(&[*byte], false) {
++                            self.internal_events.push_back(key);
++                        }
++                    }
++                    self.buffer.drain(..candidate.len() - 1);
++                    return false;
++                }
++                _ => return false,
++            };
++            self.buffer.clear();
++            self.reply = Some(reply);
++            true
++        }
++
++        /// Parses `buffer`. `more` tells whether further input is already waiting,
++        /// which decides whether a trailing Esc is a key of its own.
++        pub(super) fn advance(&mut self, buffer: &[u8], more: bool) {
++            let mut rest = buffer;
++            while !rest.is_empty() {
++                // Paste bytes are opaque until a possible closing tilde. Keep
++                // the prefix in the buffer so a split terminator still matches.
++                #[cfg(feature = "bracketed-paste")]
++                if self.dropping_paste || self.buffer.starts_with(PASTE_START) {
++                    let n = rest.iter().position(|&b| b == b'~').map_or(rest.len(), |i| i + 1);
++                    let (chunk, tail) = rest.split_at(n);
++                    rest = tail;
++                    self.buffer.extend_from_slice(chunk);
++                    let complete = self.buffer.ends_with(PASTE_END);
++                    let limit = MAX_PASTE + PASTE_START.len() + PASTE_END.len();
++                    if self.dropping_paste || self.buffer.len() > limit
++                        || (self.buffer.len() == limit && !complete)
++                    {
++                        self.dropping_paste = !complete;
++                        if complete {
++                            self.buffer = Vec::with_capacity(MAX_REPORT_LEN);
++                        } else {
++                            // Keep only a possible prefix of the terminator.
++                            let start = self.buffer.len().saturating_sub(PASTE_END.len() - 1);
++                            self.buffer.copy_within(start.., 0);
++                            self.buffer.truncate(PASTE_END.len() - 1);
++                            self.buffer.shrink_to(MAX_REPORT_LEN);
++                        }
++                        continue;
++                    }
++                    if complete {
++                        let end = self.buffer.len() - PASTE_END.len();
++                        self.buffer.truncate(end);
++                        self.buffer.drain(..PASTE_START.len());
++                        let bytes = std::mem::replace(&mut self.buffer, Vec::with_capacity(MAX_REPORT_LEN));
++                        let text = String::from_utf8(bytes)
++                            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
++                        self.internal_events.push_back(InternalEvent::Event(Event::Paste(text)));
++                    }
++                    continue;
++                }
++                let byte = rest[0];
++                rest = &rest[1..];
++                let more = !rest.is_empty() || more;
++
++                if let Some(reply) = &self.reply {
++                    if !self.buffer.is_empty() {
++                        // A pending Esc followed by anything but ST starts the
++                        // next sequence; clear it for control bytes so Ctrl+C
++                        // is not turned into Alt+Ctrl+C.
++                        self.reply = None;
++                        if byte == b'\\' {
++                            self.buffer.clear();
++                            continue;
++                        }
++                        if byte < 0x20 || byte == 0x7F {
++                            if byte != 0x1B {
++                                self.buffer.clear();
++                            }
++                        }
++                    } else if byte == 0x1B {
++                        self.buffer.push(byte);
++                        continue;
++                    } else if byte == 7 && matches!(reply, StringReply::Osc) {
++                        self.reply = None;
++                        continue;
++                    } else if byte >= 0x20 && byte != 0x7F {
++                        continue;
++                    } else {
++                        // A control key interrupts a cut-off reply.
++                        self.reply = None;
++                    }
++                }
++
++                if self.discarding {
++                    // Parameters and the final byte belong to the dropped report.
++                    // Anything else interrupts it and is input of its own.
++                    self.discarding = (0x20..=0x3F).contains(&byte);
++                    if (0x20..=0x7E).contains(&byte) {
++                        continue;
++                    }
++                }
++
++                let interrupted = !(0x20..=0x7E).contains(&byte)
++                    && (self.buffer == b"\x1BO"
++                        || (self.buffer.starts_with(b"\x1B[") && self.buffer.get(2) != Some(&b'M')));
++                if interrupted
++                    || cuts_off_mouse_report(&self.buffer, byte)
++                    || breaks_utf8(&self.buffer, byte)
++                {
++                    self.buffer.clear();
++                }
++                self.buffer.push(byte);
++
++                if self.buffer.len() >= 2 && self.buffer[0] == 0x1B && self.string_header(more) {
++                    continue;
++                }
++
++                // Two escapes are two keys, or Esc before a sequence of its own:
++                // give the first and go on with the second.
++                if self.buffer == b"\x1B\x1B" {
++                    let esc = Event::Key(KeyCode::Esc.into());
++                    self.internal_events.push_back(InternalEvent::Event(esc));
++                    self.buffer.pop();
++                }
++
++                if in_report_parameters(&self.buffer) {
++                    if self.buffer.len() >= MAX_REPORT_LEN {
++                        self.buffer.clear();
++                        self.discarding = true;
++                    }
++                    continue;
++                }
++
++                match parse_event(&self.buffer, more) {
++                    Ok(Some(ie)) => {
++                        self.internal_events.push_back(ie);
++                        self.buffer.clear();
++                    }
++                    Ok(None) => {
++                        // Event can't be parsed, because we don't have enough bytes for
++                        // the current sequence. Keep the buffer and process next bytes.
++                    }
++                    Err(_) => {
++                        // Event can't be parsed (not enough parameters, parameter is not a number, ...).
++                        // Clear the buffer and continue with another sequence.
++                        self.buffer.clear();
++                    }
++                }
++            }
++        }
++    }
++
++    impl Iterator for Parser {
++        type Item = InternalEvent;
++
++        fn next(&mut self) -> Option<Self::Item> {
++            self.internal_events.pop_front()
++        }
++    }
++}
+diff --git a/src/event/source.rs b/src/event/source.rs
+index 15dfb1958a491998a36d5a15a8d70e367361213c..58c2f215da2a477d47ffca63980115665a36b53a 100644
+--- a/src/event/source.rs
++++ b/src/event/source.rs
+@@ -21,6 +21,12 @@ pub(crate) trait EventSource: Sync + Send {
+     /// Returns `Ok(None)` if there's no event available and timeout expires.
+     fn try_read(&mut self, timeout: Option<Duration>) -> io::Result<Option<InternalEvent>>;
+ 
++    /// A zero-timeout read may have consumed only part of a report.
++    #[cfg(unix)]
++    fn ready_for_query(&self) -> io::Result<bool> {
++        Ok(true)
++    }
++
+     /// Returns a `Waker` allowing to wake/force the `try_read` method to return `Ok(None)`.
+     #[cfg(feature = "event-stream")]
+     fn waker(&self) -> Waker;
 diff --git a/src/event/sys/unix/parse.rs b/src/event/sys/unix/parse.rs
-index afcca2da8ec08289d30d0c3997bf4e1d055b6520..e08aeb257081e1b274a86be289d727041399340a 100644
+index afcca2da8ec08289d30d0c3997bf4e1d055b6520..38f546eb4732b28ec1c1c458045e585b4a68eb7a 100644
 --- a/src/event/sys/unix/parse.rs
 +++ b/src/event/sys/unix/parse.rs
 @@ -1,8 +1,9 @@
@@ -87,37 +1179,221 @@ index afcca2da8ec08289d30d0c3997bf4e1d055b6520..e08aeb257081e1b274a86be289d72704
  };
  
  use super::super::super::InternalEvent;
-@@ -180,6 +181,15 @@ pub(crate) fn parse_csi(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
-         b'?' => match buffer[buffer.len() - 1] {
+@@ -141,6 +142,22 @@ pub(crate) fn parse_csi(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
+         return Ok(None);
+     }
+ 
++    // These two forms carry bytes that do not follow the CSI grammar.
++    match buffer[2] {
++        b'M' => return parse_csi_normal_mouse(buffer),
++        #[cfg(feature = "bracketed-paste")]
++        _ if buffer.starts_with(b"\x1B[200~") => return parse_csi_bracketed_paste(buffer),
++        _ => {}
++    }
++
++    // ECMA-48 5.4: the first byte in 0x40..=0x7E ends the sequence, known or not.
++    // Waiting for more would swallow the input that follows. `ESC [ [` is the
++    // Linux console's prefix for F1 to F5.
++    let last = buffer[buffer.len() - 1];
++    if buffer[2] != b'[' && !(0x40..=0x7E).contains(&last) {
++        return Ok(None);
++    }
++
+     let input_event = match buffer[2] {
+         b'[' => {
+             if buffer.len() == 3 {
+@@ -165,11 +182,9 @@ pub(crate) fn parse_csi(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
+             KeyModifiers::SHIFT,
+             KeyEventKind::Press,
+         ))),
+-        b'M' => return parse_csi_normal_mouse(buffer),
+-        b'<' => return parse_csi_sgr_mouse(buffer),
++        b'<' if matches!(last, b'M' | b'm') => return parse_csi_sgr_mouse(buffer),
+         b'I' => Some(Event::FocusGained),
+         b'O' => Some(Event::FocusLost),
+-        b';' => return parse_csi_modifier_key_code(buffer),
+         // P, Q, and S for compatibility with Kitty keyboard protocol,
+         // as the 1 in 'CSI 1 P' etc. must be omitted if there are no
+         // modifiers pressed:
+@@ -177,36 +192,22 @@ pub(crate) fn parse_csi(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
+         b'P' => Some(Event::Key(KeyCode::F(1).into())),
+         b'Q' => Some(Event::Key(KeyCode::F(2).into())),
+         b'S' => Some(Event::Key(KeyCode::F(4).into())),
+-        b'?' => match buffer[buffer.len() - 1] {
++        b'?' => match last {
              b'u' => return parse_csi_keyboard_enhancement_flags(buffer),
              b'c' => return parse_csi_primary_device_attributes(buffer),
+-            _ => None,
 +            b'n' => return parse_csi_color_scheme(buffer),
-+            // A final byte with no parser still ends the sequence. Waiting for
-+            // more would swallow the input that follows.
-+            0x40..=0x7E => return Err(could_not_parse_event_error()),
-+            _ => None,
-+        },
-+        // Such as the secondary device attributes, ESC [ > ... c: no event.
-+        b'>' => match buffer[buffer.len() - 1] {
-+            0x40..=0x7E => return Err(could_not_parse_event_error()),
-             _ => None,
++            _ => return Err(could_not_parse_event_error()),
          },
-         b'0'..=b'9' => {
-@@ -261,8 +271,9 @@ fn parse_csi_keyboard_enhancement_flags(buffer: &[u8]) -> io::Result<Option<Inte
+-        b'0'..=b'9' => {
+-            // Numbered escape code.
+-            if buffer.len() == 3 {
+-                None
+-            } else {
+-                // The final byte of a CSI sequence can be in the range 64-126, so
+-                // let's keep reading anything else.
+-                let last_byte = buffer[buffer.len() - 1];
+-                if !(64..=126).contains(&last_byte) {
+-                    None
+-                } else {
+-                    #[cfg(feature = "bracketed-paste")]
+-                    if buffer.starts_with(b"\x1B[200~") {
+-                        return parse_csi_bracketed_paste(buffer);
+-                    }
+-                    match last_byte {
+-                        b'M' => return parse_csi_rxvt_mouse(buffer),
+-                        b'~' => return parse_csi_special_key_code(buffer),
+-                        b'u' => return parse_csi_u_encoded_key_code(buffer),
+-                        b'R' => return parse_csi_cursor_position(buffer),
+-                        _ => return parse_csi_modifier_key_code(buffer),
+-                    }
+-                }
+-            }
+-        }
++        // Numbered escape code.
++        b'0'..=b'9' | b';' => match last {
++            b'M' => return parse_csi_rxvt_mouse(buffer),
++            b'~' => return parse_csi_special_key_code(buffer),
++            b'u' => return parse_csi_u_encoded_key_code(buffer),
++            // A cursor position report has no event type, so one makes this F3.
++            b'R' if !buffer.contains(&b':') => return parse_csi_cursor_position(buffer),
++            _ => return parse_csi_modifier_key_code(buffer),
++        },
++        // Includes the secondary device attributes, ESC [ > ... c: no event.
+         _ => return Err(could_not_parse_event_error()),
+     };
+ 
+@@ -223,18 +224,64 @@ where
+         .map_err(|_| could_not_parse_event_error())
+ }
+ 
+-fn modifier_and_kind_parsed(iter: &mut dyn Iterator<Item = &str>) -> io::Result<(u8, u8)> {
+-    let mut sub_split = iter
+-        .next()
+-        .ok_or_else(could_not_parse_event_error)?
+-        .split(':');
++/// The parameters of a report. Only digits, `;` and `:` are accepted.
++fn csi_params(params: &[u8]) -> io::Result<&str> {
++    if !params
++        .iter()
++        .all(|&byte| byte.is_ascii_digit() || byte == b';' || byte == b':')
++    {
++        return Err(could_not_parse_event_error());
++    }
+ 
+-    let modifier_mask = next_parsed::<u8>(&mut sub_split)?;
++    std::str::from_utf8(params).map_err(|_| could_not_parse_event_error())
++}
+ 
+-    if let Ok(kind_code) = next_parsed::<u8>(&mut sub_split) {
+-        Ok((modifier_mask, kind_code))
+-    } else {
+-        Ok((modifier_mask, 1))
++/// `modifiers[:event-type]`, where an omitted number means 1. Returns the mask of
++/// the held modifiers, which is the modifier number minus one.
++fn parse_modifier_field(field: &str) -> io::Result<(u8, KeyEventKind)> {
++    let mut numbers = field.split(':');
++
++    let mask = match numbers.next() {
++        None | Some("") => 0,
++        Some(number) => number
++            .parse::<u16>()
++            .ok()
++            .and_then(|number| number.checked_sub(1))
++            .and_then(|mask| u8::try_from(mask).ok())
++            .ok_or_else(could_not_parse_event_error)?,
++    };
++    let kind = match numbers.next() {
++        None | Some("") => KeyEventKind::Press,
++        Some(number) => parse_key_event_kind(number)?,
++    };
++
++    if numbers.next().is_some() {
++        return Err(could_not_parse_event_error());
++    }
++
++    Ok((mask, kind))
++}
++
++fn parse_scalar(number: &str) -> io::Result<char> {
++    number
++        .parse::<u32>()
++        .ok()
++        .and_then(char::from_u32)
++        .ok_or_else(could_not_parse_event_error)
++}
++
++/// A column or row, which the terminal counts from 1.
++fn next_position(iter: &mut dyn Iterator<Item = &str>) -> io::Result<u16> {
++    next_parsed::<u16>(iter)?
++        .checked_sub(1)
++        .ok_or_else(could_not_parse_event_error)
++}
++
++/// A mouse report may end with one empty field, as in `ESC [ < 0 ; 1 ; 1 ; M`.
++fn end_of_mouse_report(iter: &mut dyn Iterator<Item = &str>) -> io::Result<()> {
++    match (iter.next(), iter.next()) {
++        (None, _) | (Some(""), None) => Ok(()),
++        _ => Err(could_not_parse_event_error()),
+     }
+ }
+ 
+@@ -245,13 +292,14 @@ pub(crate) fn parse_csi_cursor_position(buffer: &[u8]) -> io::Result<Option<Inte
+     assert!(buffer.starts_with(b"\x1B[")); // ESC [
+     assert!(buffer.ends_with(b"R"));
+ 
+-    let s = std::str::from_utf8(&buffer[2..buffer.len() - 1])
+-        .map_err(|_| could_not_parse_event_error())?;
++    let mut split = csi_params(&buffer[2..buffer.len() - 1])?.split(';');
+ 
+-    let mut split = s.split(';');
++    let y = next_position(&mut split)?;
++    let x = next_position(&mut split)?;
+ 
+-    let y = next_parsed::<u16>(&mut split)? - 1;
+-    let x = next_parsed::<u16>(&mut split)? - 1;
++    if split.next().is_some() {
++        return Err(could_not_parse_event_error());
++    }
+ 
+     Ok(Some(InternalEvent::CursorPosition(x, y)))
+ }
+@@ -261,11 +309,9 @@ fn parse_csi_keyboard_enhancement_flags(buffer: &[u8]) -> io::Result<Option<Inte
      assert!(buffer.starts_with(b"\x1B[?")); // ESC [ ?
      assert!(buffer.ends_with(b"u"));
  
-+    // The final byte is here, so a shorter sequence will not become longer.
-     if buffer.len() < 5 {
+-    if buffer.len() < 5 {
 -        return Ok(None);
-+        return Err(could_not_parse_event_error());
-     }
+-    }
+-
+-    let bits = buffer[3];
++    let bits = csi_params(&buffer[3..buffer.len() - 1])?
++        .parse::<u8>()
++        .map_err(|_| could_not_parse_event_error())?;
+     let mut flags = KeyboardEnhancementFlags::empty();
  
-     let bits = buffer[3];
-@@ -300,6 +311,25 @@ fn parse_csi_primary_device_attributes(buffer: &[u8]) -> io::Result<Option<Inter
+     if bits & 1 != 0 {
+@@ -293,15 +339,27 @@ fn parse_csi_primary_device_attributes(buffer: &[u8]) -> io::Result<Option<Inter
+     assert!(buffer.starts_with(b"\x1B[?"));
+     assert!(buffer.ends_with(b"c"));
+ 
+-    // This is a stub for parsing the primary device attributes. This response is not
+-    // exposed in the crossterm API so we don't need to parse the individual attributes yet.
+-    // See <https://vt100.net/docs/vt510-rm/DA1.html>
+-
++    if csi_params(&buffer[3..buffer.len() - 1])?
++        .split(';')
++        .any(|field| field.parse::<u16>().is_err())
++    {
++        return Err(could_not_parse_event_error());
++    }
      Ok(Some(InternalEvent::PrimaryDeviceAttributes))
  }
  
+-fn parse_modifiers(mask: u8) -> KeyModifiers {
+-    let modifier_mask = mask.saturating_sub(1);
 +fn parse_csi_color_scheme(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
 +    // ESC [ ? 997 ; Ps n, where Ps is 1 for dark and 2 for light.
 +    let scheme = match buffer {
@@ -129,22 +1405,462 @@ index afcca2da8ec08289d30d0c3997bf4e1d055b6520..e08aeb257081e1b274a86be289d72704
 +    Ok(Some(InternalEvent::Event(Event::ColorSchemeChanged(scheme))))
 +}
 +
-+/// Whether `byte` cannot belong to the report in `buffer`, `ESC [ ?` or
-+/// `ESC [ >` and what has followed. The report is then cut off, and `byte` is
-+/// input of its own, such as a typed Ctrl+C.
-+pub(crate) fn cuts_off_report(buffer: &[u8], byte: u8) -> bool {
-+    (buffer.starts_with(b"\x1B[?") || buffer.starts_with(b"\x1B[>"))
-+        && !(0x20..=0x7E).contains(&byte)
-+}
-+
- fn parse_modifiers(mask: u8) -> KeyModifiers {
-     let modifier_mask = mask.saturating_sub(1);
++fn parse_modifiers(modifier_mask: u8) -> KeyModifiers {
      let mut modifiers = KeyModifiers::empty();
+     if modifier_mask & 1 != 0 {
+         modifiers |= KeyModifiers::SHIFT;
+@@ -324,8 +382,7 @@ fn parse_modifiers(mask: u8) -> KeyModifiers {
+     modifiers
+ }
+ 
+-fn parse_modifiers_to_state(mask: u8) -> KeyEventState {
+-    let modifier_mask = mask.saturating_sub(1);
++fn parse_modifiers_to_state(modifier_mask: u8) -> KeyEventState {
+     let mut state = KeyEventState::empty();
+     if modifier_mask & 64 != 0 {
+         state |= KeyEventState::CAPS_LOCK;
+@@ -336,42 +393,37 @@ fn parse_modifiers_to_state(mask: u8) -> KeyEventState {
+     state
+ }
+ 
+-fn parse_key_event_kind(kind: u8) -> KeyEventKind {
+-    match kind {
+-        1 => KeyEventKind::Press,
+-        2 => KeyEventKind::Repeat,
+-        3 => KeyEventKind::Release,
+-        _ => KeyEventKind::Press,
++fn parse_key_event_kind(number: &str) -> io::Result<KeyEventKind> {
++    match number.parse::<u8>() {
++        Ok(1) => Ok(KeyEventKind::Press),
++        Ok(2) => Ok(KeyEventKind::Repeat),
++        Ok(3) => Ok(KeyEventKind::Release),
++        _ => Err(could_not_parse_event_error()),
+     }
+ }
+ 
+ pub(crate) fn parse_csi_modifier_key_code(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
+     assert!(buffer.starts_with(b"\x1B[")); // ESC [
+-                                           //
+-    let s = std::str::from_utf8(&buffer[2..buffer.len() - 1])
+-        .map_err(|_| could_not_parse_event_error())?;
+-    let mut split = s.split(';');
+ 
+-    split.next();
++    let mut split = csi_params(&buffer[2..buffer.len() - 1])?.split(';');
++    let first = split.next().unwrap_or_default();
+ 
+-    let (modifiers, kind) =
+-        if let Ok((modifier_mask, kind_code)) = modifier_and_kind_parsed(&mut split) {
+-            (
+-                parse_modifiers(modifier_mask),
+-                parse_key_event_kind(kind_code),
+-            )
+-        } else if buffer.len() > 3 {
+-            (
+-                parse_modifiers(
+-                    (buffer[buffer.len() - 2] as char)
+-                        .to_digit(10)
+-                        .ok_or_else(could_not_parse_event_error)? as u8,
+-                ),
+-                KeyEventKind::Press,
+-            )
+-        } else {
+-            (KeyModifiers::NONE, KeyEventKind::Press)
+-        };
++    // `CSI 1 ; modifiers X`, or the older `CSI modifiers X`.
++    let field = match split.next() {
++        Some(field) => {
++            if !first.is_empty() && first.parse::<u16>() != Ok(1) {
++                return Err(could_not_parse_event_error());
++            }
++            field
++        }
++        None => first,
++    };
++    if split.next().is_some() {
++        return Err(could_not_parse_event_error());
++    }
++
++    let (modifier_mask, kind) = parse_modifier_field(field)?;
++    let modifiers = parse_modifiers(modifier_mask);
+     let key = buffer[buffer.len() - 1];
+ 
+     let keycode = match key {
+@@ -502,9 +554,7 @@ pub(crate) fn parse_csi_u_encoded_key_code(buffer: &[u8]) -> io::Result<Option<I
+     // the `CSI u` (a.k.a. "Fix Keyboard Input on Terminals - Please", https://www.leonerd.org.uk/hacks/fixterms/)
+     // or Kitty Keyboard Protocol (https://sw.kovidgoyal.net/kitty/keyboard-protocol/) specifications.
+     // This CSI sequence is a tuple of semicolon-separated numbers.
+-    let s = std::str::from_utf8(&buffer[2..buffer.len() - 1])
+-        .map_err(|_| could_not_parse_event_error())?;
+-    let mut split = s.split(';');
++    let mut split = csi_params(&buffer[2..buffer.len() - 1])?.split(';');
+ 
+     // In `CSI u`, this is parsed as:
+     //
+@@ -515,32 +565,47 @@ pub(crate) fn parse_csi_u_encoded_key_code(buffer: &[u8]) -> io::Result<Option<I
+     // enabled progressively. The full sequence is parsed as:
+     //
+     //     CSI unicode-key-code:alternate-key-codes ; modifiers:event-type ; text-as-codepoints u
+-    let mut codepoints = split
+-        .next()
+-        .ok_or_else(could_not_parse_event_error)?
+-        .split(':');
++    let mut codepoints = split.next().unwrap_or_default().split(':');
+ 
+-    let codepoint = codepoints
+-        .next()
+-        .ok_or_else(could_not_parse_event_error)?
+-        .parse::<u32>()
+-        .map_err(|_| could_not_parse_event_error())?;
++    let c = parse_scalar(codepoints.next().unwrap_or_default())?;
++    // Key code 0 reports text without a key. There is no key to deliver.
++    if c == '\0' {
++        return Err(could_not_parse_event_error());
++    }
++    let codepoint = u32::from(c);
+ 
+-    let (mut modifiers, kind, state_from_modifiers) =
+-        if let Ok((modifier_mask, kind_code)) = modifier_and_kind_parsed(&mut split) {
+-            (
+-                parse_modifiers(modifier_mask),
+-                parse_key_event_kind(kind_code),
+-                parse_modifiers_to_state(modifier_mask),
+-            )
+-        } else {
+-            (KeyModifiers::NONE, KeyEventKind::Press, KeyEventState::NONE)
+-        };
++    // The shifted key and the base layout key, each of which may be left out.
++    let mut next_alternate = || {
++        codepoints
++            .next()
++            .filter(|number| !number.is_empty())
++            .map(parse_scalar)
++            .transpose()
++    };
++    let shifted = next_alternate()?;
++    next_alternate()?;
++    if codepoints.next().is_some() {
++        return Err(could_not_parse_event_error());
++    }
++
++    let (modifier_mask, kind) = parse_modifier_field(split.next().unwrap_or_default())?;
++    let mut modifiers = parse_modifiers(modifier_mask);
++    let state_from_modifiers = parse_modifiers_to_state(modifier_mask);
++
++    // The associated text is not delivered, but a broken list breaks the report.
++    if let Some(text) = split.next().filter(|text| !text.is_empty()) {
++        for number in text.split(':') {
++            parse_scalar(number)?;
++        }
++    }
++    if split.next().is_some() {
++        return Err(could_not_parse_event_error());
++    }
+ 
+     let (mut keycode, state_from_keycode) = {
+         if let Some((special_key_code, state)) = translate_functional_key_code(codepoint) {
+             (special_key_code, state)
+-        } else if let Some(c) = char::from_u32(codepoint) {
++        } else {
+             (
+                 match c {
+                     '\x1B' => KeyCode::Esc,
+@@ -562,8 +627,6 @@ pub(crate) fn parse_csi_u_encoded_key_code(buffer: &[u8]) -> io::Result<Option<I
+                 },
+                 KeyEventState::empty(),
+             )
+-        } else {
+-            return Err(could_not_parse_event_error());
+         }
+     };
+ 
+@@ -595,12 +658,9 @@ pub(crate) fn parse_csi_u_encoded_key_code(buffer: &[u8]) -> io::Result<Option<I
+     // and the terminal sends a keyboard event containing shift, the sequence will
+     // contain an additional codepoint separated by a ':' character which contains
+     // the shifted character according to the keyboard layout.
+-    if modifiers.contains(KeyModifiers::SHIFT) {
+-        if let Some(shifted_c) = codepoints
+-            .next()
+-            .and_then(|codepoint| codepoint.parse::<u32>().ok())
+-            .and_then(char::from_u32)
+-        {
++    // A named key such as Enter keeps its name.
++    if modifiers.contains(KeyModifiers::SHIFT) && matches!(keycode, KeyCode::Char(_)) {
++        if let Some(shifted_c) = shifted {
+             keycode = KeyCode::Char(shifted_c);
+             modifiers.set(KeyModifiers::SHIFT, false);
+         }
+@@ -620,23 +680,17 @@ pub(crate) fn parse_csi_special_key_code(buffer: &[u8]) -> io::Result<Option<Int
+     assert!(buffer.starts_with(b"\x1B[")); // ESC [
+     assert!(buffer.ends_with(b"~"));
+ 
+-    let s = std::str::from_utf8(&buffer[2..buffer.len() - 1])
+-        .map_err(|_| could_not_parse_event_error())?;
+-    let mut split = s.split(';');
++    let mut split = csi_params(&buffer[2..buffer.len() - 1])?.split(';');
+ 
+     // This CSI sequence can be a list of semicolon-separated numbers.
+     let first = next_parsed::<u8>(&mut split)?;
+ 
+-    let (modifiers, kind, state) =
+-        if let Ok((modifier_mask, kind_code)) = modifier_and_kind_parsed(&mut split) {
+-            (
+-                parse_modifiers(modifier_mask),
+-                parse_key_event_kind(kind_code),
+-                parse_modifiers_to_state(modifier_mask),
+-            )
+-        } else {
+-            (KeyModifiers::NONE, KeyEventKind::Press, KeyEventState::NONE)
+-        };
++    let (modifier_mask, kind) = parse_modifier_field(split.next().unwrap_or_default())?;
++    if split.next().is_some() {
++        return Err(could_not_parse_event_error());
++    }
++    let modifiers = parse_modifiers(modifier_mask);
++    let state = parse_modifiers_to_state(modifier_mask);
+ 
+     let keycode = match first {
+         1 | 7 => KeyCode::Home,
+@@ -667,17 +721,16 @@ pub(crate) fn parse_csi_rxvt_mouse(buffer: &[u8]) -> io::Result<Option<InternalE
+     assert!(buffer.starts_with(b"\x1B[")); // ESC [
+     assert!(buffer.ends_with(b"M"));
+ 
+-    let s = std::str::from_utf8(&buffer[2..buffer.len() - 1])
+-        .map_err(|_| could_not_parse_event_error())?;
+-    let mut split = s.split(';');
++    let mut split = csi_params(&buffer[2..buffer.len() - 1])?.split(';');
+ 
+     let cb = next_parsed::<u8>(&mut split)?
+         .checked_sub(32)
+         .ok_or_else(could_not_parse_event_error)?;
+     let (kind, modifiers) = parse_cb(cb)?;
+ 
+-    let cx = next_parsed::<u16>(&mut split)? - 1;
+-    let cy = next_parsed::<u16>(&mut split)? - 1;
++    let cx = next_position(&mut split)?;
++    let cy = next_position(&mut split)?;
++    end_of_mouse_report(&mut split)?;
+ 
+     Ok(Some(InternalEvent::Event(Event::Mouse(MouseEvent {
+         kind,
+@@ -704,8 +757,13 @@ pub(crate) fn parse_csi_normal_mouse(buffer: &[u8]) -> io::Result<Option<Interna
+     // See http://www.xfree86.org/current/ctlseqs.html#Mouse%20Tracking
+     // The upper left character position on the terminal is denoted as 1,1.
+     // Subtract 1 to keep it synced with cursor
+-    let cx = u16::from(buffer[4].saturating_sub(32)) - 1;
+-    let cy = u16::from(buffer[5].saturating_sub(32)) - 1;
++    let position = |byte: u8| {
++        byte.checked_sub(33)
++            .map(u16::from)
++            .ok_or_else(could_not_parse_event_error)
++    };
++    let cx = position(buffer[4])?;
++    let cy = position(buffer[5])?;
+ 
+     Ok(Some(InternalEvent::Event(Event::Mouse(MouseEvent {
+         kind,
+@@ -724,9 +782,7 @@ pub(crate) fn parse_csi_sgr_mouse(buffer: &[u8]) -> io::Result<Option<InternalEv
+         return Ok(None);
+     }
+ 
+-    let s = std::str::from_utf8(&buffer[3..buffer.len() - 1])
+-        .map_err(|_| could_not_parse_event_error())?;
+-    let mut split = s.split(';');
++    let mut split = csi_params(&buffer[3..buffer.len() - 1])?.split(';');
+ 
+     let cb = next_parsed::<u8>(&mut split)?;
+     let (kind, modifiers) = parse_cb(cb)?;
+@@ -734,8 +790,9 @@ pub(crate) fn parse_csi_sgr_mouse(buffer: &[u8]) -> io::Result<Option<InternalEv
+     // See http://www.xfree86.org/current/ctlseqs.html#Mouse%20Tracking
+     // The upper left character position on the terminal is denoted as 1,1.
+     // Subtract 1 to keep it synced with cursor
+-    let cx = next_parsed::<u16>(&mut split)? - 1;
+-    let cy = next_parsed::<u16>(&mut split)? - 1;
++    let cx = next_position(&mut split)?;
++    let cy = next_position(&mut split)?;
++    end_of_mouse_report(&mut split)?;
+ 
+     // When button 3 in Cb is used to represent mouse release, you can't tell which button was
+     // released. SGR mode solves this by having the sequence end with a lowercase m if it's a
+@@ -817,7 +874,7 @@ pub(crate) fn parse_csi_bracketed_paste(buffer: &[u8]) -> io::Result<Option<Inte
+     if !buffer.ends_with(b"\x1b[201~") {
+         Ok(None)
+     } else {
+-        let paste = String::from_utf8_lossy(&buffer[6..buffer.len() - 6]).to_string();
++        let paste = String::from_utf8_lossy(&buffer[6..buffer.len() - 6]).into_owned();
+         Ok(Some(InternalEvent::Event(Event::Paste(paste))))
+     }
+ }
+diff --git a/src/event/sys/windows/parse.rs b/src/event/sys/windows/parse.rs
+index f13f1e4157547f22a9307a9253a4a392b794f40d..3cd22623e667dcb49b3da4ca496b8256098e9c0c 100644
+--- a/src/event/sys/windows/parse.rs
++++ b/src/event/sys/windows/parse.rs
+@@ -54,26 +54,29 @@ pub(crate) fn handle_key_event(
+         WindowsKeyEvent::Surrogate(new_surrogate) => {
+             let ch = handle_surrogate(surrogate_buffer, new_surrogate)?;
+             let modifiers = KeyModifiers::from(&key_event.control_key_state);
+-            let key_event = KeyEvent::new(KeyCode::Char(ch), modifiers);
++            let kind = if key_event.key_down {
++                KeyEventKind::Press
++            } else {
++                KeyEventKind::Release
++            };
++            let key_event = KeyEvent::new_with_kind(KeyCode::Char(ch), modifiers, kind);
+             Some(Event::Key(key_event))
+         }
+     }
+ }
+ 
+ fn handle_surrogate(surrogate_buffer: &mut Option<u16>, new_surrogate: u16) -> Option<char> {
+-    match *surrogate_buffer {
+-        Some(buffered_surrogate) => {
+-            *surrogate_buffer = None;
+-            std::char::decode_utf16([buffered_surrogate, new_surrogate])
+-                .next()
+-                .unwrap()
+-                .ok()
+-        }
+-        None => {
+-            *surrogate_buffer = Some(new_surrogate);
+-            None
+-        }
++    // A high surrogate starts a pair and replaces one still waiting for its low half.
++    if (0xD800..=0xDBFF).contains(&new_surrogate) {
++        *surrogate_buffer = Some(new_surrogate);
++        return None;
+     }
++
++    // A low surrogate without a waiting high one is discarded.
++    let high_surrogate = surrogate_buffer.take()?;
++    std::char::decode_utf16([high_surrogate, new_surrogate])
++        .next()?
++        .ok()
+ }
+ 
+ impl From<&ControlKeyState> for KeyModifiers {
+@@ -144,7 +147,7 @@ fn get_char_for_key(key_event: &KeyEventRecord) -> Option<char> {
+     let virtual_key_code = key_event.virtual_key_code as u32;
+     let virtual_scan_code = key_event.virtual_scan_code as u32;
+     let key_state = [0u8; 256];
+-    let mut utf16_buf = [0u16, 16];
++    let mut utf16_buf = [0u16; 16];
+     let dont_change_kernel_keyboard_state = 0x4;
+ 
+     // Best-effort attempt at determining the currently active keyboard layout.
+@@ -299,7 +302,7 @@ fn parse_key_event_record(key_event: &KeyEventRecord) -> Option<WindowsKeyEvent>
+ // This means that when the mouse cursor is at the top left it will be x: 0, y: 2295 (e.g. y = number of cells conting from the absolute buffer height) instead of relative x: 0, y: 0 to the window.
+ pub fn parse_relative_y(y: i16) -> std::io::Result<i16> {
+     let window_size = ScreenBuffer::current()?.info()?.terminal_window();
+-    Ok(y - window_size.top)
++    Ok(y.saturating_sub(window_size.top))
+ }
+ 
+ fn parse_mouse_event_record(
+@@ -308,8 +311,8 @@ fn parse_mouse_event_record(
+ ) -> std::io::Result<Option<MouseEvent>> {
+     let modifiers = KeyModifiers::from(&event.control_key_state);
+ 
+-    let xpos = event.mouse_position.x as u16;
+-    let ypos = parse_relative_y(event.mouse_position.y)? as u16;
++    let xpos = u16::try_from(event.mouse_position.x).unwrap_or(0);
++    let ypos = u16::try_from(parse_relative_y(event.mouse_position.y)?).unwrap_or(0);
+ 
+     let button_state = event.button_state;
+ 
+@@ -376,3 +379,48 @@ fn parse_mouse_event_record(
+         modifiers,
+     }))
+ }
++
++#[cfg(test)]
++mod surrogate_tests {
++    use super::handle_surrogate;
++
++    fn decode(units: &[u16]) -> (Vec<char>, Option<u16>) {
++        let mut pending = None;
++        let emitted = units
++            .iter()
++            .filter_map(|&unit| handle_surrogate(&mut pending, unit))
++            .collect();
++        (emitted, pending)
++    }
++
++    #[test]
++    fn valid_pair_emits_its_scalar() {
++        assert_eq!(decode(&[0xD83D, 0xDE00]), (vec!['\u{1F600}'], None));
++    }
++
++    #[test]
++    fn stray_low_is_discarded_before_a_valid_pair() {
++        assert_eq!(decode(&[0xDE00, 0xD83D, 0xDE00]), (vec!['\u{1F600}'], None));
++    }
++
++    #[test]
++    fn replacement_high_pairs_with_the_following_low() {
++        assert_eq!(decode(&[0xD83D, 0xD83D, 0xDE01]), (vec!['\u{1F601}'], None));
++    }
++
++    #[test]
++    fn stray_lows_between_valid_pairs_are_discarded() {
++        let units = [
++            0xDC00, 0xD83D, 0xDE00, 0xDFFF, 0xDC00, 0xD83D, 0xDE01, 0xDE02, 0xD800, 0xDC00,
++        ];
++        assert_eq!(
++            decode(&units),
++            (vec!['\u{1F600}', '\u{1F601}', '\u{10000}'], None)
++        );
++    }
++
++    #[test]
++    fn maximum_supplementary_scalar_is_emitted() {
++        assert_eq!(decode(&[0xDBFF, 0xDFFF]), (vec!['\u{10FFFF}'], None));
++    }
++}
 diff --git a/src/event.rs b/src/event.rs
-index 23fa546d738ffd452dbbff6b4e226e57b64938b8..63b592ab96ae2c95f1026f13bedb728e598991d7 100644
+index 23fa546d738ffd452dbbff6b4e226e57b64938b8..b2a3a8b8d246ca3bf996ec4365413ca56ae4dd00 100644
 --- a/src/event.rs
 +++ b/src/event.rs
-@@ -563,6 +563,18 @@ pub enum Event {
+@@ -162,6 +162,39 @@ fn try_lock_internal_event_reader_for(
+     ))
+ }
+ 
++/// Open the terminal that receives input. In a detached session a PTY on
++/// stdin can still be usable even though there is no controlling terminal.
++#[cfg(unix)]
++#[doc(hidden)]
++pub fn query_output() -> std::io::Result<std::fs::File> {
++    use std::os::unix::{ffi::OsStrExt, fs::OpenOptionsExt};
++    let mut options = std::fs::File::options();
++    let flags = rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::NOCTTY;
++    options.write(true).custom_flags(flags.bits() as i32);
++    #[cfg(not(target_os = "fuchsia"))]
++    if let Ok(name) = rustix::termios::ttyname(rustix::stdio::stdin(), Vec::new()) {
++        if let Ok(file) = options.open(std::ffi::OsStr::from_bytes(name.to_bytes())) {
++            return Ok(file);
++        }
++    }
++    options.open("/dev/tty")
++}
++
++/// One reader owns both the query and its reply. Use a private descriptor:
++/// changing the blocking mode of stdin or stdout would also affect callers.
++#[cfg(unix)]
++pub(crate) fn begin_query(
++    query: &[u8],
++    deadline: std::time::Instant,
++) -> std::io::Result<MappedMutexGuard<'static, InternalEventReader>> {
++    use std::io::{Error, ErrorKind, Write};
++    let mut reader = try_lock_internal_event_reader_for(deadline.saturating_duration_since(std::time::Instant::now()))
++        .ok_or_else(|| Error::new(ErrorKind::TimedOut, "input reader busy"))?;
++    reader.discard_pending(deadline)?;
++    query_output()?.write_all(query)?;
++    Ok(reader)
++}
++
+ /// Checks if there is an [`Event`](enum.Event.html) available.
+ ///
+ /// Returns `Ok(true)` if an [`Event`](enum.Event.html) is available otherwise it returns `Ok(false)`.
+@@ -563,6 +596,18 @@ pub enum Event {
      /// An resize event with new dimensions after resize (columns, rows).
      /// **Note** that resize events can occur in batches.
      Resize(u16, u16),
@@ -163,3 +1879,174 @@ index 23fa546d738ffd452dbbff6b4e226e57b64938b8..63b592ab96ae2c95f1026f13bedb728e
  }
  
  impl Event {
+diff --git a/src/terminal/sys/unix.rs b/src/terminal/sys/unix.rs
+index 26025f1bf002a73fcf432dcee0a0b644bcfb8a42..d42275f7362a3428ac751d8b1e39abc174d9a815 100644
+--- a/src/terminal/sys/unix.rs
++++ b/src/terminal/sys/unix.rs
+@@ -67,7 +67,7 @@ pub(crate) fn window_size() -> io::Result<WindowSize> {
+         ws_ypixel: 0,
+     };
+ 
+-    let file = File::open("/dev/tty").map(|file| (FileDesc::new(file.into_raw_fd(), true)));
++    let file = File::open("/dev/tty").map(|file| FileDesc::new(file.into_raw_fd(), true));
+     let fd = if let Ok(file) = &file {
+         file.raw_fd()
+     } else {
+@@ -84,7 +84,7 @@ pub(crate) fn window_size() -> io::Result<WindowSize> {
+ 
+ #[cfg(not(feature = "libc"))]
+ pub(crate) fn window_size() -> io::Result<WindowSize> {
+-    let file = File::open("/dev/tty").map(|file| (FileDesc::Owned(file.into())));
++    let file = File::open("/dev/tty").map(|file| FileDesc::Owned(file.into()));
+     let fd = if let Ok(file) = &file {
+         file.as_fd()
+     } else {
+@@ -97,11 +97,10 @@ pub(crate) fn window_size() -> io::Result<WindowSize> {
+ 
+ #[allow(clippy::useless_conversion)]
+ pub(crate) fn size() -> io::Result<(u16, u16)> {
+-    if let Ok(window_size) = window_size() {
+-        return Ok((window_size.columns, window_size.rows));
++    match window_size() {
++        Ok(window_size) => Ok((window_size.columns, window_size.rows)),
++        Err(err) => tput_size().ok_or_else(|| err.into()),
+     }
+-
+-    tput_size().ok_or_else(|| std::io::Error::last_os_error().into())
+ }
+ 
+ #[cfg(feature = "libc")]
+@@ -204,20 +203,32 @@ pub fn query_keyboard_enhancement_flags() -> io::Result<Option<KeyboardEnhanceme
+ 
+ #[cfg(feature = "events")]
+ fn query_keyboard_enhancement_flags_nonraw() -> io::Result<Option<KeyboardEnhancementFlags>> {
++    struct RawModeGuard;
++    impl Drop for RawModeGuard {
++        fn drop(&mut self) {
++            let _ = disable_raw_mode();
++        }
++    }
++
+     enable_raw_mode()?;
++    let guard = RawModeGuard;
+     let flags = query_keyboard_enhancement_flags_raw();
+-    disable_raw_mode()?;
+-    flags
++    std::mem::forget(guard);
++    let disabled = disable_raw_mode();
++    match (flags, disabled) {
++        (Err(err), _) => Err(err),
++        (Ok(_), Err(err)) => Err(err),
++        (Ok(val), Ok(())) => Ok(val),
++    }
+ }
+ 
+ #[cfg(feature = "events")]
+ fn query_keyboard_enhancement_flags_raw() -> io::Result<Option<KeyboardEnhancementFlags>> {
+     use crate::event::{
+         filter::{KeyboardEnhancementFlagsFilter, PrimaryDeviceAttributesFilter},
+-        poll_internal, read_internal, InternalEvent,
++        begin_query, InternalEvent,
+     };
+-    use std::io::Write;
+-    use std::time::Duration;
++    use std::time::{Duration, Instant};
+ 
+     // This is the recommended method for testing support for the keyboard enhancement protocol.
+     // We send a query for the flags supported by the terminal and then the primary device attributes
+@@ -230,38 +241,31 @@ fn query_keyboard_enhancement_flags_raw() -> io::Result<Option<KeyboardEnhanceme
+     // ESC [ c          Query primary device attributes.
+     const QUERY: &[u8] = b"\x1B[?u\x1B[c";
+ 
+-    let result = File::open("/dev/tty").and_then(|mut file| {
+-        file.write_all(QUERY)?;
+-        file.flush()
+-    });
+-    if result.is_err() {
+-        let mut stdout = io::stdout();
+-        stdout.write_all(QUERY)?;
+-        stdout.flush()?;
+-    }
++    // One deadline covers both replies.
++    let deadline = Instant::now() + Duration::from_millis(2000);
++    let remaining = || deadline.saturating_duration_since(Instant::now());
++
++    let mut reader = begin_query(QUERY, deadline)?;
+ 
+     loop {
+-        match poll_internal(
+-            Some(Duration::from_millis(2000)),
+-            &KeyboardEnhancementFlagsFilter,
+-        ) {
+-            Ok(true) => {
+-                match read_internal(&KeyboardEnhancementFlagsFilter) {
+-                    Ok(InternalEvent::KeyboardEnhancementFlags(current_flags)) => {
+-                        // Flush the PrimaryDeviceAttributes out of the event queue.
+-                        read_internal(&PrimaryDeviceAttributesFilter).ok();
+-                        return Ok(Some(current_flags));
++        if reader.poll(Some(remaining()), &KeyboardEnhancementFlagsFilter)? {
++            return match reader.read(&KeyboardEnhancementFlagsFilter)? {
++                InternalEvent::KeyboardEnhancementFlags(current_flags) => {
++                    // Flush the PrimaryDeviceAttributes out of the event queue, if it comes.
++                    if reader.poll(Some(remaining()), &PrimaryDeviceAttributesFilter)? {
++                        reader.read(&PrimaryDeviceAttributesFilter)?;
+                     }
+-                    _ => return Ok(None),
++                    Ok(Some(current_flags))
+                 }
+-            }
+-            Ok(false) => {
+-                return Err(io::Error::new(
+-                    io::ErrorKind::Other,
+-                    "The keyboard enhancement status could not be read within a normal duration",
+-                ));
+-            }
+-            Err(_) => {}
++                _ => Ok(None),
++            };
++        }
++
++        if remaining().is_zero() {
++            return Err(io::Error::new(
++                io::ErrorKind::Other,
++                "The keyboard enhancement status could not be read within a normal duration",
++            ));
+         }
+     }
+ }
+@@ -276,7 +280,7 @@ fn tput_value(arg: &str) -> Option<u16> {
+         .stdout
+         .into_iter()
+         .filter_map(|b| char::from(b).to_digit(10))
+-        .fold(0, |v, n| v * 10 + n as u16);
++        .try_fold(0u16, |v, n| v.checked_mul(10)?.checked_add(n as u16))?;
+ 
+     if value > 0 {
+         Some(value)
+diff --git a/src/terminal.rs b/src/terminal.rs
+index 089a1bf6e03ba5a5aeff35d5ebd8939c90d90afe..cb3d121b65344630e617814c246513a5726bb3db 100644
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -130,11 +130,21 @@ pub fn disable_raw_mode() -> io::Result<()> {
+     sys::disable_raw_mode()
+ }
+ 
++/// Allocation guard shared by the native terminal and its test backend.
++#[doc(hidden)]
++pub const MAX_SCREEN_CELLS: u32 = 1_048_576;
++
+ /// Returns the terminal size `(columns, rows)`.
+ ///
+ /// The top left cell is represented `(1, 1)`.
+ pub fn size() -> io::Result<(u16, u16)> {
+-    sys::size()
++    // Check the actual dimensions used by ratatui's automatic resize, not a
++    // second, potentially stale snapshot taken before drawing.
++    let (columns, rows) = sys::size()?;
++    if u32::from(columns) * u32::from(rows) > MAX_SCREEN_CELLS {
++        return Err(io::Error::new(io::ErrorKind::InvalidInput, "too many screen cells"));
++    }
++    Ok((columns, rows))
+ }
+ 
+ #[derive(Debug)]

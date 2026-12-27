@@ -1,0 +1,4 @@
+# REQ-INPUT-6
+default bounded-string-replies: When an identified OSC numeric, DCS device-status/version or Kitty graphics APC response arrives on Unix → consume its body without key events or unbounded storage, including split ST or OSC BEL, leaving subsequent input in order.
+# REQ-INPUT-7
+default string-shortcuts: When Alt combinations are standalone or do not match a response prefix, or a bracketed paste contains response bytes → preserve the keys or paste unchanged.

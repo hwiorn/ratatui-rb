@@ -67,7 +67,7 @@ pub(crate) fn window_size() -> io::Result<WindowSize> {
         ws_ypixel: 0,
     };
 
-    let file = File::open("/dev/tty").map(|file| (FileDesc::new(file.into_raw_fd(), true)));
+    let file = File::open("/dev/tty").map(|file| FileDesc::new(file.into_raw_fd(), true));
     let fd = if let Ok(file) = &file {
         file.raw_fd()
     } else {
@@ -84,7 +84,7 @@ pub(crate) fn window_size() -> io::Result<WindowSize> {
 
 #[cfg(not(feature = "libc"))]
 pub(crate) fn window_size() -> io::Result<WindowSize> {
-    let file = File::open("/dev/tty").map(|file| (FileDesc::Owned(file.into())));
+    let file = File::open("/dev/tty").map(|file| FileDesc::Owned(file.into()));
     let fd = if let Ok(file) = &file {
         file.as_fd()
     } else {
@@ -97,11 +97,10 @@ pub(crate) fn window_size() -> io::Result<WindowSize> {
 
 #[allow(clippy::useless_conversion)]
 pub(crate) fn size() -> io::Result<(u16, u16)> {
-    if let Ok(window_size) = window_size() {
-        return Ok((window_size.columns, window_size.rows));
+    match window_size() {
+        Ok(window_size) => Ok((window_size.columns, window_size.rows)),
+        Err(err) => tput_size().ok_or_else(|| err.into()),
     }
-
-    tput_size().ok_or_else(|| std::io::Error::last_os_error().into())
 }
 
 #[cfg(feature = "libc")]
@@ -204,20 +203,32 @@ pub fn query_keyboard_enhancement_flags() -> io::Result<Option<KeyboardEnhanceme
 
 #[cfg(feature = "events")]
 fn query_keyboard_enhancement_flags_nonraw() -> io::Result<Option<KeyboardEnhancementFlags>> {
+    struct RawModeGuard;
+    impl Drop for RawModeGuard {
+        fn drop(&mut self) {
+            let _ = disable_raw_mode();
+        }
+    }
+
     enable_raw_mode()?;
+    let guard = RawModeGuard;
     let flags = query_keyboard_enhancement_flags_raw();
-    disable_raw_mode()?;
-    flags
+    std::mem::forget(guard);
+    let disabled = disable_raw_mode();
+    match (flags, disabled) {
+        (Err(err), _) => Err(err),
+        (Ok(_), Err(err)) => Err(err),
+        (Ok(val), Ok(())) => Ok(val),
+    }
 }
 
 #[cfg(feature = "events")]
 fn query_keyboard_enhancement_flags_raw() -> io::Result<Option<KeyboardEnhancementFlags>> {
     use crate::event::{
         filter::{KeyboardEnhancementFlagsFilter, PrimaryDeviceAttributesFilter},
-        poll_internal, read_internal, InternalEvent,
+        begin_query, InternalEvent,
     };
-    use std::io::Write;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     // This is the recommended method for testing support for the keyboard enhancement protocol.
     // We send a query for the flags supported by the terminal and then the primary device attributes
@@ -230,38 +241,31 @@ fn query_keyboard_enhancement_flags_raw() -> io::Result<Option<KeyboardEnhanceme
     // ESC [ c          Query primary device attributes.
     const QUERY: &[u8] = b"\x1B[?u\x1B[c";
 
-    let result = File::open("/dev/tty").and_then(|mut file| {
-        file.write_all(QUERY)?;
-        file.flush()
-    });
-    if result.is_err() {
-        let mut stdout = io::stdout();
-        stdout.write_all(QUERY)?;
-        stdout.flush()?;
-    }
+    // One deadline covers both replies.
+    let deadline = Instant::now() + Duration::from_millis(2000);
+    let remaining = || deadline.saturating_duration_since(Instant::now());
+
+    let mut reader = begin_query(QUERY, deadline)?;
 
     loop {
-        match poll_internal(
-            Some(Duration::from_millis(2000)),
-            &KeyboardEnhancementFlagsFilter,
-        ) {
-            Ok(true) => {
-                match read_internal(&KeyboardEnhancementFlagsFilter) {
-                    Ok(InternalEvent::KeyboardEnhancementFlags(current_flags)) => {
-                        // Flush the PrimaryDeviceAttributes out of the event queue.
-                        read_internal(&PrimaryDeviceAttributesFilter).ok();
-                        return Ok(Some(current_flags));
+        if reader.poll(Some(remaining()), &KeyboardEnhancementFlagsFilter)? {
+            return match reader.read(&KeyboardEnhancementFlagsFilter)? {
+                InternalEvent::KeyboardEnhancementFlags(current_flags) => {
+                    // Flush the PrimaryDeviceAttributes out of the event queue, if it comes.
+                    if reader.poll(Some(remaining()), &PrimaryDeviceAttributesFilter)? {
+                        reader.read(&PrimaryDeviceAttributesFilter)?;
                     }
-                    _ => return Ok(None),
+                    Ok(Some(current_flags))
                 }
-            }
-            Ok(false) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::Other,
-                    "The keyboard enhancement status could not be read within a normal duration",
-                ));
-            }
-            Err(_) => {}
+                _ => Ok(None),
+            };
+        }
+
+        if remaining().is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                "The keyboard enhancement status could not be read within a normal duration",
+            ));
         }
     }
 }
@@ -276,7 +280,7 @@ fn tput_value(arg: &str) -> Option<u16> {
         .stdout
         .into_iter()
         .filter_map(|b| char::from(b).to_digit(10))
-        .fold(0, |v, n| v * 10 + n as u16);
+        .try_fold(0u16, |v, n| v.checked_mul(10)?.checked_add(n as u16))?;
 
     if value > 0 {
         Some(value)

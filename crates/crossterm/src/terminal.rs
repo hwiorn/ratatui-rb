@@ -130,11 +130,21 @@ pub fn disable_raw_mode() -> io::Result<()> {
     sys::disable_raw_mode()
 }
 
+/// Allocation guard shared by the native terminal and its test backend.
+#[doc(hidden)]
+pub const MAX_SCREEN_CELLS: u32 = 1_048_576;
+
 /// Returns the terminal size `(columns, rows)`.
 ///
 /// The top left cell is represented `(1, 1)`.
 pub fn size() -> io::Result<(u16, u16)> {
-    sys::size()
+    // Check the actual dimensions used by ratatui's automatic resize, not a
+    // second, potentially stale snapshot taken before drawing.
+    let (columns, rows) = sys::size()?;
+    if u32::from(columns) * u32::from(rows) > MAX_SCREEN_CELLS {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "too many screen cells"));
+    }
+    Ok((columns, rows))
 }
 
 #[derive(Debug)]

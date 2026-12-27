@@ -1,0 +1,6 @@
+# REQ-MEM-1
+default terminal-recovery: When a supervised Unix child exits abnormally → restore saved console settings and reset screen modes while preserving its exit status.
+# REQ-MEM-2
+default bounded-paste: When bracketed paste exceeds 8388608 payload bytes → discard through its terminator without generating commands and resume at the next key.
+# REQ-MEM-7
+default bounded-recovery: When a supervised process dies while tty output is blocked → restore input mode and collect the child status without waiting indefinitely for reset bytes to drain.

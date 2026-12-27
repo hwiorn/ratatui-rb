@@ -1321,7 +1321,7 @@ dependencies = [
 
 [[package]]
 name = "ratatui_rb"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "crossterm",
  "image",
@@ -1331,6 +1331,7 @@ dependencies = [
  "ratatui",
  "rb-sys",
  "time",
+ "unicode-segmentation",
 ]
 
 [[package]]

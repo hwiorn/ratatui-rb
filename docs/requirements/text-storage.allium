@@ -1,0 +1,4 @@
+# REQ-TEXT-2
+default text-memory-accounting: When a Span, Line or Text owns large native buffers → report their actual storage to Ruby and release the GC charge with the object.
+# REQ-TEXT-3
+default text-measurements: When an immutable text value is measured repeatedly → preserve its width; builders derive fresh measurements and keep appended graphemes intact.

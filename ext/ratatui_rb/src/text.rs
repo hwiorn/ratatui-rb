@@ -3,9 +3,20 @@
 //! `Alignment` enum is mapped to Ruby Symbols (`:left` | `:center` | `:right`).
 #![allow(clippy::wrong_self_convention)]
 
-use magnus::{function, method, prelude::*, Error, IntoValue, RArray, RModule, Ruby, Symbol, Value};
+use std::{
+    borrow::Cow,
+    cell::OnceCell,
+    mem::{size_of, size_of_val},
+};
+
+use magnus::{
+    function, method, prelude::*, DataTypeFunctions, Error, IntoValue, RArray, RModule, Ruby,
+    Symbol, TypedData, Value,
+};
+use rb_sys::tracking_allocator::ManuallyTracked;
 use ratatui::layout::Alignment;
 use ratatui::text::{Line, Span, Text};
+use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete, UnicodeSegmentation};
 
 use crate::geometry::hash_of;
 use crate::style::{style_from_value, RStyle};
@@ -90,15 +101,110 @@ pub(crate) fn line_from_value(ruby: &Ruby, value: Value) -> Result<Line<'static>
     ))
 }
 
+// Only accept boundaries known to be independent of previous context.
+// In particular jamo, regional indicators and ZWJ always use segmentation.
+#[inline]
+fn simple_boundary(left: &str, right: &str) -> bool {
+    let Some(&lb) = left.as_bytes().last() else { return false };
+    let Some(&rb) = right.as_bytes().first() else { return false };
+    if lb < 0x80 && rb < 0x80 {
+        return lb != b'\r' || rb != b'\n';
+    }
+    fn base(c: char) -> bool {
+        matches!(c, ' '..='~' | '\u{a0}'..='\u{2ff}' | '\u{370}'..='\u{3ff}'
+            | '\u{400}'..='\u{482}' | '\u{48a}'..='\u{52f}' | '\u{5d0}'..='\u{5ea}'
+            | '\u{621}'..='\u{64a}' | '\u{904}'..='\u{939}' | '\u{958}'..='\u{961}'
+            | '\u{985}'..='\u{9b9}' | '\u{b85}'..='\u{bb9}'
+            | 'ぁ'..='ゖ' | 'ァ'..='ヺ' | '一'..='鿿' | '가'..='힣'
+            | '\u{1f300}'..='\u{1f3fa}' | '\u{1f400}'..='\u{1f64f}')
+    }
+    // Common non-linker Extend/SpacingMark characters that never join forward.
+    fn trailing_mark(c: char) -> bool {
+        matches!(c, '\u{300}'..='\u{36f}' | '\u{93e}'..='\u{94c}' | '\u{9be}'..='\u{9cc}'
+            | '\u{fe00}'..='\u{fe0f}')
+    }
+    let Some(a) = left.chars().next_back() else { return false };
+    let Some(b) = right.chars().next() else { return false };
+    (base(a) || trailing_mark(a)) && base(b)
+}
+
+// The left edge is already a complete span. If the boundary needs more
+// context than that, defer to segmentation of the entire line.
+#[inline]
+fn split_grapheme(left: &str, right: &str) -> bool {
+    if simple_boundary(left, right) {
+        return false;
+    }
+    complex_boundary(left, right)
+}
+
+#[cold]
+fn complex_boundary(left: &str, right: &str) -> bool {
+    let offset = left.len();
+    let mut cursor = GraphemeCursor::new(offset, offset + right.len(), true);
+    let mut boundary = cursor.is_boundary(right, offset);
+    if let Err(GraphemeIncomplete::PreContext(end)) = boundary {
+        cursor.provide_context(&left[..end], 0);
+        boundary = cursor.is_boundary(right, offset);
+    }
+    boundary != Ok(true)
+}
+
+// Ratatui measures and draws each span independently. Give a cluster crossing
+// a style boundary to its first scalar without changing the underlying text.
+#[cold]
+fn join_split_graphemes(spans: &mut [Span<'static>]) {
+    let mut text = String::with_capacity(spans.iter().map(|span| span.content.len()).sum());
+    for span in spans.iter() {
+        text.push_str(&span.content);
+    }
+    let mut ends = text.grapheme_indices(true).map(|(i, g)| i + g.len());
+    let (mut original, mut adjusted) = (0, 0);
+    for span in spans {
+        let start = original;
+        original += span.content.len();
+        let from = adjusted;
+        while adjusted < original {
+            adjusted = ends.next().unwrap_or(text.len());
+        }
+        if from != start || adjusted != original {
+            span.content = text[from..adjusted].to_owned().into();
+        }
+    }
+}
+
+fn repair_last_span(line: &mut Line<'static>) {
+    let Some((last, previous)) = line.spans.split_last() else {
+        return;
+    };
+    if !last.content.is_empty()
+        && previous.iter().rev().find(|s| !s.content.is_empty())
+            .is_some_and(|s| split_grapheme(&s.content, &last.content))
+    {
+        join_split_graphemes(&mut line.spans);
+    }
+}
+
+#[inline]
 fn spans_vec(array: RArray) -> Result<Vec<Span<'static>>, Error> {
-    let mut out = Vec::with_capacity(array.len());
+    let mut out: Vec<Span<'static>> = Vec::with_capacity(array.len());
+    let mut previous: Option<usize> = None;
+    let mut split = false;
     for index in 0..array.len() {
         let value: Value = array.entry(index as isize)?;
-        if magnus::RString::from_value(value).is_some() {
-            out.push(Span::raw(String::try_convert(value)?));
+        let span = if let Some(string) = magnus::RString::from_value(value) {
+            Span::raw(string.to_string()?)
         } else {
-            out.push(<&RSpan>::try_convert(value)?.0.clone());
+            <&RSpan>::try_convert(value)?.0.clone()
+        };
+        if !split && !span.content.is_empty() {
+            split = previous.is_some_and(|i| split_grapheme(&out[i].content, &span.content));
+            previous = Some(index);
         }
+        out.push(span);
+    }
+    if split {
+        join_split_graphemes(&mut out);
     }
     Ok(out)
 }
@@ -111,17 +217,59 @@ pub(crate) fn lines_vec(ruby: &Ruby, array: RArray) -> Result<Vec<Line<'static>>
     Ok(out)
 }
 
-#[magnus::wrap(class = "Ratatui::Span", free_immediately, size)]
-#[derive(Clone)]
-pub struct RSpan(pub Span<'static>);
+#[inline]
+fn span_bytes(span: &Span<'_>) -> usize {
+    match &span.content {
+        Cow::Owned(text) => text.capacity(),
+        Cow::Borrowed(_) => 0,
+    }
+}
+
+fn line_bytes(line: &Line<'_>) -> usize {
+    line.spans.capacity() * size_of::<Span<'_>>() + line.spans.iter().map(span_bytes).sum::<usize>()
+}
+
+fn text_bytes(text: &Text<'_>) -> usize {
+    text.lines.capacity() * size_of::<Line<'_>>() + text.lines.iter().map(line_bytes).sum::<usize>()
+}
+
+// Values never mutate. Each builder owns new storage and a fresh width cache.
+// Defer finalization: dropping the external memory charge calls the Ruby GC API.
+macro_rules! text_value {
+    ($wrapper:ident, $kind:ident, $class:literal, $bytes:ident) => {
+        #[derive(TypedData)]
+        #[magnus(class = $class, size)]
+        pub struct $wrapper(pub $kind<'static>, OnceCell<usize>, Option<ManuallyTracked<()>>);
+
+        impl From<$kind<'static>> for $wrapper {
+            fn from(value: $kind<'static>) -> Self {
+                let bytes = $bytes(&value);
+                let charge = (bytes >= 4096).then(|| ManuallyTracked::new(bytes));
+                Self(value, OnceCell::new(), charge)
+            }
+        }
+
+        impl DataTypeFunctions for $wrapper {
+            fn size(&self) -> usize {
+                let heap = self.2.as_ref().map_or_else(
+                    || $bytes(&self.0),
+                    |charge| charge.memsize_delta() as usize,
+                );
+                size_of_val(self) + heap
+            }
+        }
+    };
+}
+
+text_value!(RSpan, Span, "Ratatui::Span", span_bytes);
 
 impl RSpan {
     fn raw(content: String) -> Self {
-        Self(Span::raw(content))
+        Self::from(Span::raw(content))
     }
 
     fn styled(ruby: &Ruby, content: String, style: Value) -> Result<Self, Error> {
-        Ok(Self(Span::styled(content, style_from_value(ruby, style)?)))
+        Ok(Self::from(Span::styled(content, style_from_value(ruby, style)?)))
     }
 
     fn content(&self) -> String {
@@ -133,31 +281,31 @@ impl RSpan {
     }
 
     fn width(&self) -> usize {
-        self.0.width()
+        *self.1.get_or_init(|| self.0.width())
     }
 
     fn set_style(ruby: &Ruby, rb_self: &Self, style: Value) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().style(style_from_value(ruby, style)?)))
+        Ok(Self::from(rb_self.0.clone().style(style_from_value(ruby, style)?)))
     }
 
     fn patch_style(ruby: &Ruby, rb_self: &Self, style: Value) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().patch_style(style_from_value(ruby, style)?)))
+        Ok(Self::from(rb_self.0.clone().patch_style(style_from_value(ruby, style)?)))
     }
 
     fn reset_style(&self) -> Self {
-        Self(self.0.clone().reset_style())
+        Self::from(self.0.clone().reset_style())
     }
 
     fn left_aligned(&self) -> RLine {
-        RLine(self.0.clone().into_left_aligned_line())
+        RLine::from(self.0.clone().into_left_aligned_line())
     }
 
     fn centered(&self) -> RLine {
-        RLine(self.0.clone().into_centered_line())
+        RLine::from(self.0.clone().into_centered_line())
     }
 
     fn right_aligned(&self) -> RLine {
-        RLine(self.0.clone().into_right_aligned_line())
+        RLine::from(self.0.clone().into_right_aligned_line())
     }
 
     fn eq(&self, other: Value) -> bool {
@@ -177,25 +325,23 @@ impl RSpan {
     }
 }
 
-#[magnus::wrap(class = "Ratatui::Line", free_immediately, size)]
-#[derive(Clone)]
-pub struct RLine(pub Line<'static>);
+text_value!(RLine, Line, "Ratatui::Line", line_bytes);
 
 impl RLine {
     fn raw(content: String) -> Self {
-        Self(Line::raw(content))
+        Self::from(Line::raw(content))
     }
 
     fn styled(ruby: &Ruby, content: String, style: Value) -> Result<Self, Error> {
-        Ok(Self(Line::styled(content, style_from_value(ruby, style)?)))
+        Ok(Self::from(Line::styled(content, style_from_value(ruby, style)?)))
     }
 
     fn new(spans: RArray) -> Result<Self, Error> {
-        Ok(Self(Line::from(spans_vec(spans)?)))
+        Ok(Self::from(Line::from(spans_vec(spans)?)))
     }
 
     fn spans(ruby: &Ruby, rb_self: &Self) -> RArray {
-        ruby.ary_from_iter(rb_self.0.spans.iter().cloned().map(RSpan))
+        ruby.ary_from_iter(rb_self.0.spans.iter().cloned().map(RSpan::from))
     }
 
     fn style(&self) -> RStyle {
@@ -203,7 +349,7 @@ impl RLine {
     }
 
     fn width(&self) -> usize {
-        self.0.width()
+        *self.1.get_or_init(|| self.0.width())
     }
 
     fn alignment(ruby: &Ruby, rb_self: &Self) -> Value {
@@ -211,37 +357,38 @@ impl RLine {
     }
 
     fn set_style(ruby: &Ruby, rb_self: &Self, style: Value) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().style(style_from_value(ruby, style)?)))
+        Ok(Self::from(rb_self.0.clone().style(style_from_value(ruby, style)?)))
     }
 
     fn set_alignment(ruby: &Ruby, rb_self: &Self, alignment: Symbol) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().alignment(alignment_from_symbol(ruby, alignment)?)))
+        Ok(Self::from(rb_self.0.clone().alignment(alignment_from_symbol(ruby, alignment)?)))
     }
 
     fn left_aligned(&self) -> Self {
-        Self(self.0.clone().left_aligned())
+        Self::from(self.0.clone().left_aligned())
     }
 
     fn centered(&self) -> Self {
-        Self(self.0.clone().centered())
+        Self::from(self.0.clone().centered())
     }
 
     fn right_aligned(&self) -> Self {
-        Self(self.0.clone().right_aligned())
+        Self::from(self.0.clone().right_aligned())
     }
 
     fn push_span(&self, span: &RSpan) -> Self {
         let mut line = self.0.clone();
         line.push_span(span.0.clone());
-        Self(line)
+        repair_last_span(&mut line);
+        Self::from(line)
     }
 
     fn patch_style(ruby: &Ruby, rb_self: &Self, style: Value) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().patch_style(style_from_value(ruby, style)?)))
+        Ok(Self::from(rb_self.0.clone().patch_style(style_from_value(ruby, style)?)))
     }
 
     fn reset_style(&self) -> Self {
-        Self(self.0.clone().reset_style())
+        Self::from(self.0.clone().reset_style())
     }
 
     fn eq(&self, other: Value) -> bool {
@@ -261,25 +408,23 @@ impl RLine {
     }
 }
 
-#[magnus::wrap(class = "Ratatui::Text", free_immediately, size)]
-#[derive(Clone)]
-pub struct RText(pub Text<'static>);
+text_value!(RText, Text, "Ratatui::Text", text_bytes);
 
 impl RText {
     fn raw(content: String) -> Self {
-        Self(Text::raw(content))
+        Self::from(Text::raw(content))
     }
 
     fn styled(ruby: &Ruby, content: String, style: Value) -> Result<Self, Error> {
-        Ok(Self(Text::styled(content, style_from_value(ruby, style)?)))
+        Ok(Self::from(Text::styled(content, style_from_value(ruby, style)?)))
     }
 
     fn new(ruby: &Ruby, lines: RArray) -> Result<Self, Error> {
-        Ok(Self(Text::from(lines_vec(ruby, lines)?)))
+        Ok(Self::from(Text::from(lines_vec(ruby, lines)?)))
     }
 
     fn lines(ruby: &Ruby, rb_self: &Self) -> RArray {
-        ruby.ary_from_iter(rb_self.0.lines.iter().cloned().map(RLine))
+        ruby.ary_from_iter(rb_self.0.lines.iter().cloned().map(RLine::from))
     }
 
     fn style(&self) -> RStyle {
@@ -287,7 +432,7 @@ impl RText {
     }
 
     fn width(&self) -> usize {
-        self.0.width()
+        *self.1.get_or_init(|| self.0.width())
     }
 
     fn alignment(ruby: &Ruby, rb_self: &Self) -> Value {
@@ -295,43 +440,46 @@ impl RText {
     }
 
     fn set_style(ruby: &Ruby, rb_self: &Self, style: Value) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().style(style_from_value(ruby, style)?)))
+        Ok(Self::from(rb_self.0.clone().style(style_from_value(ruby, style)?)))
     }
 
     fn set_alignment(ruby: &Ruby, rb_self: &Self, alignment: Symbol) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().alignment(alignment_from_symbol(ruby, alignment)?)))
+        Ok(Self::from(rb_self.0.clone().alignment(alignment_from_symbol(ruby, alignment)?)))
     }
 
     fn left_aligned(&self) -> Self {
-        Self(self.0.clone().left_aligned())
+        Self::from(self.0.clone().left_aligned())
     }
 
     fn centered(&self) -> Self {
-        Self(self.0.clone().centered())
+        Self::from(self.0.clone().centered())
     }
 
     fn right_aligned(&self) -> Self {
-        Self(self.0.clone().right_aligned())
+        Self::from(self.0.clone().right_aligned())
     }
 
     fn push_line(&self, line: &RLine) -> Self {
         let mut text = self.0.clone();
         text.push_line(line.0.clone());
-        Self(text)
+        Self::from(text)
     }
 
     fn push_span(&self, span: &RSpan) -> Self {
         let mut text = self.0.clone();
         text.push_span(span.0.clone());
-        Self(text)
+        if let Some(line) = text.lines.last_mut() {
+            repair_last_span(line);
+        }
+        Self::from(text)
     }
 
     fn patch_style(ruby: &Ruby, rb_self: &Self, style: Value) -> Result<Self, Error> {
-        Ok(Self(rb_self.0.clone().patch_style(style_from_value(ruby, style)?)))
+        Ok(Self::from(rb_self.0.clone().patch_style(style_from_value(ruby, style)?)))
     }
 
     fn reset_style(&self) -> Self {
-        Self(self.0.clone().reset_style())
+        Self::from(self.0.clone().reset_style())
     }
 
     fn eq(&self, other: Value) -> bool {

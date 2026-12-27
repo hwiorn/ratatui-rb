@@ -8,10 +8,9 @@
 //! terminal it opens: stdin if that is one, else its own `/dev/tty`. With stdin
 //! hidden for that moment it opens its own.
 //!
-//! Without a controlling terminal there is nothing to open, and a terminal on
-//! stdin that is not the controlling one is the one to read. In both cases
-//! crossterm reads stdin in blocking mode, and a half-received sequence, or a
-//! complete one that it drops and so gives no event, can outlast a timeout.
+//! Without a controlling terminal, or when stdin points to a different tty,
+//! crossterm reads that descriptor without changing its flags. The vendored
+//! reader waits for readiness again before continuing a partial sequence.
 
 #[cfg(unix)]
 pub(crate) use unix::{prepare, reads_without_blocking, Answer};
@@ -73,7 +72,7 @@ mod unix {
         let before = descriptors_on(terminal);
         // Recorded first, so that a panic from here on is not followed by a retry.
         *state = State::Failed("the terminal input reader could not be prepared".into());
-        // A zero wait creates the reader and reads nothing.
+        // A zero wait creates the reader and queues any event it finds.
         let created = event::poll(Duration::ZERO);
         drop(hidden);
         if let Err(error) = created {

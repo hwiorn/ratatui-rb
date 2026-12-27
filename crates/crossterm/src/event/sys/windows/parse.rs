@@ -54,26 +54,29 @@ pub(crate) fn handle_key_event(
         WindowsKeyEvent::Surrogate(new_surrogate) => {
             let ch = handle_surrogate(surrogate_buffer, new_surrogate)?;
             let modifiers = KeyModifiers::from(&key_event.control_key_state);
-            let key_event = KeyEvent::new(KeyCode::Char(ch), modifiers);
+            let kind = if key_event.key_down {
+                KeyEventKind::Press
+            } else {
+                KeyEventKind::Release
+            };
+            let key_event = KeyEvent::new_with_kind(KeyCode::Char(ch), modifiers, kind);
             Some(Event::Key(key_event))
         }
     }
 }
 
 fn handle_surrogate(surrogate_buffer: &mut Option<u16>, new_surrogate: u16) -> Option<char> {
-    match *surrogate_buffer {
-        Some(buffered_surrogate) => {
-            *surrogate_buffer = None;
-            std::char::decode_utf16([buffered_surrogate, new_surrogate])
-                .next()
-                .unwrap()
-                .ok()
-        }
-        None => {
-            *surrogate_buffer = Some(new_surrogate);
-            None
-        }
+    // A high surrogate starts a pair and replaces one still waiting for its low half.
+    if (0xD800..=0xDBFF).contains(&new_surrogate) {
+        *surrogate_buffer = Some(new_surrogate);
+        return None;
     }
+
+    // A low surrogate without a waiting high one is discarded.
+    let high_surrogate = surrogate_buffer.take()?;
+    std::char::decode_utf16([high_surrogate, new_surrogate])
+        .next()?
+        .ok()
 }
 
 impl From<&ControlKeyState> for KeyModifiers {
@@ -144,7 +147,7 @@ fn get_char_for_key(key_event: &KeyEventRecord) -> Option<char> {
     let virtual_key_code = key_event.virtual_key_code as u32;
     let virtual_scan_code = key_event.virtual_scan_code as u32;
     let key_state = [0u8; 256];
-    let mut utf16_buf = [0u16, 16];
+    let mut utf16_buf = [0u16; 16];
     let dont_change_kernel_keyboard_state = 0x4;
 
     // Best-effort attempt at determining the currently active keyboard layout.
@@ -299,7 +302,7 @@ fn parse_key_event_record(key_event: &KeyEventRecord) -> Option<WindowsKeyEvent>
 // This means that when the mouse cursor is at the top left it will be x: 0, y: 2295 (e.g. y = number of cells conting from the absolute buffer height) instead of relative x: 0, y: 0 to the window.
 pub fn parse_relative_y(y: i16) -> std::io::Result<i16> {
     let window_size = ScreenBuffer::current()?.info()?.terminal_window();
-    Ok(y - window_size.top)
+    Ok(y.saturating_sub(window_size.top))
 }
 
 fn parse_mouse_event_record(
@@ -308,8 +311,8 @@ fn parse_mouse_event_record(
 ) -> std::io::Result<Option<MouseEvent>> {
     let modifiers = KeyModifiers::from(&event.control_key_state);
 
-    let xpos = event.mouse_position.x as u16;
-    let ypos = parse_relative_y(event.mouse_position.y)? as u16;
+    let xpos = u16::try_from(event.mouse_position.x).unwrap_or(0);
+    let ypos = u16::try_from(parse_relative_y(event.mouse_position.y)?).unwrap_or(0);
 
     let button_state = event.button_state;
 
@@ -375,4 +378,49 @@ fn parse_mouse_event_record(
         row: ypos,
         modifiers,
     }))
+}
+
+#[cfg(test)]
+mod surrogate_tests {
+    use super::handle_surrogate;
+
+    fn decode(units: &[u16]) -> (Vec<char>, Option<u16>) {
+        let mut pending = None;
+        let emitted = units
+            .iter()
+            .filter_map(|&unit| handle_surrogate(&mut pending, unit))
+            .collect();
+        (emitted, pending)
+    }
+
+    #[test]
+    fn valid_pair_emits_its_scalar() {
+        assert_eq!(decode(&[0xD83D, 0xDE00]), (vec!['\u{1F600}'], None));
+    }
+
+    #[test]
+    fn stray_low_is_discarded_before_a_valid_pair() {
+        assert_eq!(decode(&[0xDE00, 0xD83D, 0xDE00]), (vec!['\u{1F600}'], None));
+    }
+
+    #[test]
+    fn replacement_high_pairs_with_the_following_low() {
+        assert_eq!(decode(&[0xD83D, 0xD83D, 0xDE01]), (vec!['\u{1F601}'], None));
+    }
+
+    #[test]
+    fn stray_lows_between_valid_pairs_are_discarded() {
+        let units = [
+            0xDC00, 0xD83D, 0xDE00, 0xDFFF, 0xDC00, 0xD83D, 0xDE01, 0xDE02, 0xD800, 0xDC00,
+        ];
+        assert_eq!(
+            decode(&units),
+            (vec!['\u{1F600}', '\u{1F601}', '\u{10000}'], None)
+        );
+    }
+
+    #[test]
+    fn maximum_supplementary_scalar_is_emitted() {
+        assert_eq!(decode(&[0xDBFF, 0xDFFF]), (vec!['\u{10FFFF}'], None));
+    }
 }

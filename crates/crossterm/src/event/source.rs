@@ -21,6 +21,12 @@ pub(crate) trait EventSource: Sync + Send {
     /// Returns `Ok(None)` if there's no event available and timeout expires.
     fn try_read(&mut self, timeout: Option<Duration>) -> io::Result<Option<InternalEvent>>;
 
+    /// A zero-timeout read may have consumed only part of a report.
+    #[cfg(unix)]
+    fn ready_for_query(&self) -> io::Result<bool> {
+        Ok(true)
+    }
+
     /// Returns a `Waker` allowing to wake/force the `try_read` method to return `Ok(None)`.
     #[cfg(feature = "event-stream")]
     fn waker(&self) -> Waker;

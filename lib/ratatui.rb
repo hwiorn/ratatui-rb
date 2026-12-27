@@ -17,3 +17,35 @@ module Ratatui
 end
 
 require "ratatui/ratatui_rb"
+
+class Ratatui::Terminal
+  # Run a terminal application in a separate process. Unlike an in-process
+  # ensure, the parent can restore the tty even if the child receives SIGKILL.
+  def self.supervise(executable, *arguments)
+    raise NotImplementedError, "terminal supervision requires Unix" unless respond_to?(:recover_screen, true)
+
+    require "io/console"
+    console = IO.console or raise IOError, "no controlling terminal"
+    saved = console.console_mode
+    echo = console.echo?
+    # A deferred interrupt must not restore the tty while the child still owns it.
+    Thread.handle_interrupt(Exception => :never) do
+      pid = Process.spawn([executable, executable], *arguments)
+      begin
+        _, status = Process.wait2(pid)
+        status
+      ensure
+        perturbed = begin
+          console.echo? != echo
+        rescue SystemCallError
+          true
+        end
+        begin
+          recover_screen if !status&.success? || perturbed
+        ensure
+          console.console_mode = saved
+        end
+      end
+    end
+  end
+end

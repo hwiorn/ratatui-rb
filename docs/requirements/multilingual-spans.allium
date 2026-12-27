@@ -1,0 +1,2 @@
+# REQ-TEXT-1
+default intact-graphemes: When Line.new or push_span splits a grapheme across spans → preserve the exact text and measure and draw the cluster with its first scalar's style, keeping unrelated text in its original style.

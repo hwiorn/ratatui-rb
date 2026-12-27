@@ -142,6 +142,22 @@ pub(crate) fn parse_csi(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
         return Ok(None);
     }
 
+    // These two forms carry bytes that do not follow the CSI grammar.
+    match buffer[2] {
+        b'M' => return parse_csi_normal_mouse(buffer),
+        #[cfg(feature = "bracketed-paste")]
+        _ if buffer.starts_with(b"\x1B[200~") => return parse_csi_bracketed_paste(buffer),
+        _ => {}
+    }
+
+    // ECMA-48 5.4: the first byte in 0x40..=0x7E ends the sequence, known or not.
+    // Waiting for more would swallow the input that follows. `ESC [ [` is the
+    // Linux console's prefix for F1 to F5.
+    let last = buffer[buffer.len() - 1];
+    if buffer[2] != b'[' && !(0x40..=0x7E).contains(&last) {
+        return Ok(None);
+    }
+
     let input_event = match buffer[2] {
         b'[' => {
             if buffer.len() == 3 {
@@ -166,11 +182,9 @@ pub(crate) fn parse_csi(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
             KeyModifiers::SHIFT,
             KeyEventKind::Press,
         ))),
-        b'M' => return parse_csi_normal_mouse(buffer),
-        b'<' => return parse_csi_sgr_mouse(buffer),
+        b'<' if matches!(last, b'M' | b'm') => return parse_csi_sgr_mouse(buffer),
         b'I' => Some(Event::FocusGained),
         b'O' => Some(Event::FocusLost),
-        b';' => return parse_csi_modifier_key_code(buffer),
         // P, Q, and S for compatibility with Kitty keyboard protocol,
         // as the 1 in 'CSI 1 P' etc. must be omitted if there are no
         // modifiers pressed:
@@ -178,45 +192,22 @@ pub(crate) fn parse_csi(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
         b'P' => Some(Event::Key(KeyCode::F(1).into())),
         b'Q' => Some(Event::Key(KeyCode::F(2).into())),
         b'S' => Some(Event::Key(KeyCode::F(4).into())),
-        b'?' => match buffer[buffer.len() - 1] {
+        b'?' => match last {
             b'u' => return parse_csi_keyboard_enhancement_flags(buffer),
             b'c' => return parse_csi_primary_device_attributes(buffer),
             b'n' => return parse_csi_color_scheme(buffer),
-            // A final byte with no parser still ends the sequence. Waiting for
-            // more would swallow the input that follows.
-            0x40..=0x7E => return Err(could_not_parse_event_error()),
-            _ => None,
+            _ => return Err(could_not_parse_event_error()),
         },
-        // Such as the secondary device attributes, ESC [ > ... c: no event.
-        b'>' => match buffer[buffer.len() - 1] {
-            0x40..=0x7E => return Err(could_not_parse_event_error()),
-            _ => None,
+        // Numbered escape code.
+        b'0'..=b'9' | b';' => match last {
+            b'M' => return parse_csi_rxvt_mouse(buffer),
+            b'~' => return parse_csi_special_key_code(buffer),
+            b'u' => return parse_csi_u_encoded_key_code(buffer),
+            // A cursor position report has no event type, so one makes this F3.
+            b'R' if !buffer.contains(&b':') => return parse_csi_cursor_position(buffer),
+            _ => return parse_csi_modifier_key_code(buffer),
         },
-        b'0'..=b'9' => {
-            // Numbered escape code.
-            if buffer.len() == 3 {
-                None
-            } else {
-                // The final byte of a CSI sequence can be in the range 64-126, so
-                // let's keep reading anything else.
-                let last_byte = buffer[buffer.len() - 1];
-                if !(64..=126).contains(&last_byte) {
-                    None
-                } else {
-                    #[cfg(feature = "bracketed-paste")]
-                    if buffer.starts_with(b"\x1B[200~") {
-                        return parse_csi_bracketed_paste(buffer);
-                    }
-                    match last_byte {
-                        b'M' => return parse_csi_rxvt_mouse(buffer),
-                        b'~' => return parse_csi_special_key_code(buffer),
-                        b'u' => return parse_csi_u_encoded_key_code(buffer),
-                        b'R' => return parse_csi_cursor_position(buffer),
-                        _ => return parse_csi_modifier_key_code(buffer),
-                    }
-                }
-            }
-        }
+        // Includes the secondary device attributes, ESC [ > ... c: no event.
         _ => return Err(could_not_parse_event_error()),
     };
 
@@ -233,18 +224,64 @@ where
         .map_err(|_| could_not_parse_event_error())
 }
 
-fn modifier_and_kind_parsed(iter: &mut dyn Iterator<Item = &str>) -> io::Result<(u8, u8)> {
-    let mut sub_split = iter
-        .next()
-        .ok_or_else(could_not_parse_event_error)?
-        .split(':');
+/// The parameters of a report. Only digits, `;` and `:` are accepted.
+fn csi_params(params: &[u8]) -> io::Result<&str> {
+    if !params
+        .iter()
+        .all(|&byte| byte.is_ascii_digit() || byte == b';' || byte == b':')
+    {
+        return Err(could_not_parse_event_error());
+    }
 
-    let modifier_mask = next_parsed::<u8>(&mut sub_split)?;
+    std::str::from_utf8(params).map_err(|_| could_not_parse_event_error())
+}
 
-    if let Ok(kind_code) = next_parsed::<u8>(&mut sub_split) {
-        Ok((modifier_mask, kind_code))
-    } else {
-        Ok((modifier_mask, 1))
+/// `modifiers[:event-type]`, where an omitted number means 1. Returns the mask of
+/// the held modifiers, which is the modifier number minus one.
+fn parse_modifier_field(field: &str) -> io::Result<(u8, KeyEventKind)> {
+    let mut numbers = field.split(':');
+
+    let mask = match numbers.next() {
+        None | Some("") => 0,
+        Some(number) => number
+            .parse::<u16>()
+            .ok()
+            .and_then(|number| number.checked_sub(1))
+            .and_then(|mask| u8::try_from(mask).ok())
+            .ok_or_else(could_not_parse_event_error)?,
+    };
+    let kind = match numbers.next() {
+        None | Some("") => KeyEventKind::Press,
+        Some(number) => parse_key_event_kind(number)?,
+    };
+
+    if numbers.next().is_some() {
+        return Err(could_not_parse_event_error());
+    }
+
+    Ok((mask, kind))
+}
+
+fn parse_scalar(number: &str) -> io::Result<char> {
+    number
+        .parse::<u32>()
+        .ok()
+        .and_then(char::from_u32)
+        .ok_or_else(could_not_parse_event_error)
+}
+
+/// A column or row, which the terminal counts from 1.
+fn next_position(iter: &mut dyn Iterator<Item = &str>) -> io::Result<u16> {
+    next_parsed::<u16>(iter)?
+        .checked_sub(1)
+        .ok_or_else(could_not_parse_event_error)
+}
+
+/// A mouse report may end with one empty field, as in `ESC [ < 0 ; 1 ; 1 ; M`.
+fn end_of_mouse_report(iter: &mut dyn Iterator<Item = &str>) -> io::Result<()> {
+    match (iter.next(), iter.next()) {
+        (None, _) | (Some(""), None) => Ok(()),
+        _ => Err(could_not_parse_event_error()),
     }
 }
 
@@ -255,13 +292,14 @@ pub(crate) fn parse_csi_cursor_position(buffer: &[u8]) -> io::Result<Option<Inte
     assert!(buffer.starts_with(b"\x1B[")); // ESC [
     assert!(buffer.ends_with(b"R"));
 
-    let s = std::str::from_utf8(&buffer[2..buffer.len() - 1])
-        .map_err(|_| could_not_parse_event_error())?;
+    let mut split = csi_params(&buffer[2..buffer.len() - 1])?.split(';');
 
-    let mut split = s.split(';');
+    let y = next_position(&mut split)?;
+    let x = next_position(&mut split)?;
 
-    let y = next_parsed::<u16>(&mut split)? - 1;
-    let x = next_parsed::<u16>(&mut split)? - 1;
+    if split.next().is_some() {
+        return Err(could_not_parse_event_error());
+    }
 
     Ok(Some(InternalEvent::CursorPosition(x, y)))
 }
@@ -271,12 +309,9 @@ fn parse_csi_keyboard_enhancement_flags(buffer: &[u8]) -> io::Result<Option<Inte
     assert!(buffer.starts_with(b"\x1B[?")); // ESC [ ?
     assert!(buffer.ends_with(b"u"));
 
-    // The final byte is here, so a shorter sequence will not become longer.
-    if buffer.len() < 5 {
-        return Err(could_not_parse_event_error());
-    }
-
-    let bits = buffer[3];
+    let bits = csi_params(&buffer[3..buffer.len() - 1])?
+        .parse::<u8>()
+        .map_err(|_| could_not_parse_event_error())?;
     let mut flags = KeyboardEnhancementFlags::empty();
 
     if bits & 1 != 0 {
@@ -304,10 +339,12 @@ fn parse_csi_primary_device_attributes(buffer: &[u8]) -> io::Result<Option<Inter
     assert!(buffer.starts_with(b"\x1B[?"));
     assert!(buffer.ends_with(b"c"));
 
-    // This is a stub for parsing the primary device attributes. This response is not
-    // exposed in the crossterm API so we don't need to parse the individual attributes yet.
-    // See <https://vt100.net/docs/vt510-rm/DA1.html>
-
+    if csi_params(&buffer[3..buffer.len() - 1])?
+        .split(';')
+        .any(|field| field.parse::<u16>().is_err())
+    {
+        return Err(could_not_parse_event_error());
+    }
     Ok(Some(InternalEvent::PrimaryDeviceAttributes))
 }
 
@@ -322,16 +359,7 @@ fn parse_csi_color_scheme(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
     Ok(Some(InternalEvent::Event(Event::ColorSchemeChanged(scheme))))
 }
 
-/// Whether `byte` cannot belong to the report in `buffer`, `ESC [ ?` or
-/// `ESC [ >` and what has followed. The report is then cut off, and `byte` is
-/// input of its own, such as a typed Ctrl+C.
-pub(crate) fn cuts_off_report(buffer: &[u8], byte: u8) -> bool {
-    (buffer.starts_with(b"\x1B[?") || buffer.starts_with(b"\x1B[>"))
-        && !(0x20..=0x7E).contains(&byte)
-}
-
-fn parse_modifiers(mask: u8) -> KeyModifiers {
-    let modifier_mask = mask.saturating_sub(1);
+fn parse_modifiers(modifier_mask: u8) -> KeyModifiers {
     let mut modifiers = KeyModifiers::empty();
     if modifier_mask & 1 != 0 {
         modifiers |= KeyModifiers::SHIFT;
@@ -354,8 +382,7 @@ fn parse_modifiers(mask: u8) -> KeyModifiers {
     modifiers
 }
 
-fn parse_modifiers_to_state(mask: u8) -> KeyEventState {
-    let modifier_mask = mask.saturating_sub(1);
+fn parse_modifiers_to_state(modifier_mask: u8) -> KeyEventState {
     let mut state = KeyEventState::empty();
     if modifier_mask & 64 != 0 {
         state |= KeyEventState::CAPS_LOCK;
@@ -366,42 +393,37 @@ fn parse_modifiers_to_state(mask: u8) -> KeyEventState {
     state
 }
 
-fn parse_key_event_kind(kind: u8) -> KeyEventKind {
-    match kind {
-        1 => KeyEventKind::Press,
-        2 => KeyEventKind::Repeat,
-        3 => KeyEventKind::Release,
-        _ => KeyEventKind::Press,
+fn parse_key_event_kind(number: &str) -> io::Result<KeyEventKind> {
+    match number.parse::<u8>() {
+        Ok(1) => Ok(KeyEventKind::Press),
+        Ok(2) => Ok(KeyEventKind::Repeat),
+        Ok(3) => Ok(KeyEventKind::Release),
+        _ => Err(could_not_parse_event_error()),
     }
 }
 
 pub(crate) fn parse_csi_modifier_key_code(buffer: &[u8]) -> io::Result<Option<InternalEvent>> {
     assert!(buffer.starts_with(b"\x1B[")); // ESC [
-                                           //
-    let s = std::str::from_utf8(&buffer[2..buffer.len() - 1])
-        .map_err(|_| could_not_parse_event_error())?;
-    let mut split = s.split(';');
 
-    split.next();
+    let mut split = csi_params(&buffer[2..buffer.len() - 1])?.split(';');
+    let first = split.next().unwrap_or_default();
 
-    let (modifiers, kind) =
-        if let Ok((modifier_mask, kind_code)) = modifier_and_kind_parsed(&mut split) {
-            (
-                parse_modifiers(modifier_mask),
-                parse_key_event_kind(kind_code),
-            )
-        } else if buffer.len() > 3 {
-            (
-                parse_modifiers(
-                    (buffer[buffer.len() - 2] as char)
-                        .to_digit(10)
-                        .ok_or_else(could_not_parse_event_error)? as u8,
-                ),
-                KeyEventKind::Press,
-            )
-        } else {
-            (KeyModifiers::NONE, KeyEventKind::Press)
-        };
+    // `CSI 1 ; modifiers X`, or the older `CSI modifiers X`.
+    let field = match split.next() {
+        Some(field) => {
+            if !first.is_empty() && first.parse::<u16>() != Ok(1) {
+                return Err(could_not_parse_event_error());
+            }
+            field
+        }
+        None => first,
+    };
+    if split.next().is_some() {
+        return Err(could_not_parse_event_error());
+    }
+
+    let (modifier_mask, kind) = parse_modifier_field(field)?;
+    let modifiers = parse_modifiers(modifier_mask);
     let key = buffer[buffer.len() - 1];
 
     let keycode = match key {
@@ -532,9 +554,7 @@ pub(crate) fn parse_csi_u_encoded_key_code(buffer: &[u8]) -> io::Result<Option<I
     // the `CSI u` (a.k.a. "Fix Keyboard Input on Terminals - Please", https://www.leonerd.org.uk/hacks/fixterms/)
     // or Kitty Keyboard Protocol (https://sw.kovidgoyal.net/kitty/keyboard-protocol/) specifications.
     // This CSI sequence is a tuple of semicolon-separated numbers.
-    let s = std::str::from_utf8(&buffer[2..buffer.len() - 1])
-        .map_err(|_| could_not_parse_event_error())?;
-    let mut split = s.split(';');
+    let mut split = csi_params(&buffer[2..buffer.len() - 1])?.split(';');
 
     // In `CSI u`, this is parsed as:
     //
@@ -545,32 +565,47 @@ pub(crate) fn parse_csi_u_encoded_key_code(buffer: &[u8]) -> io::Result<Option<I
     // enabled progressively. The full sequence is parsed as:
     //
     //     CSI unicode-key-code:alternate-key-codes ; modifiers:event-type ; text-as-codepoints u
-    let mut codepoints = split
-        .next()
-        .ok_or_else(could_not_parse_event_error)?
-        .split(':');
+    let mut codepoints = split.next().unwrap_or_default().split(':');
 
-    let codepoint = codepoints
-        .next()
-        .ok_or_else(could_not_parse_event_error)?
-        .parse::<u32>()
-        .map_err(|_| could_not_parse_event_error())?;
+    let c = parse_scalar(codepoints.next().unwrap_or_default())?;
+    // Key code 0 reports text without a key. There is no key to deliver.
+    if c == '\0' {
+        return Err(could_not_parse_event_error());
+    }
+    let codepoint = u32::from(c);
 
-    let (mut modifiers, kind, state_from_modifiers) =
-        if let Ok((modifier_mask, kind_code)) = modifier_and_kind_parsed(&mut split) {
-            (
-                parse_modifiers(modifier_mask),
-                parse_key_event_kind(kind_code),
-                parse_modifiers_to_state(modifier_mask),
-            )
-        } else {
-            (KeyModifiers::NONE, KeyEventKind::Press, KeyEventState::NONE)
-        };
+    // The shifted key and the base layout key, each of which may be left out.
+    let mut next_alternate = || {
+        codepoints
+            .next()
+            .filter(|number| !number.is_empty())
+            .map(parse_scalar)
+            .transpose()
+    };
+    let shifted = next_alternate()?;
+    next_alternate()?;
+    if codepoints.next().is_some() {
+        return Err(could_not_parse_event_error());
+    }
+
+    let (modifier_mask, kind) = parse_modifier_field(split.next().unwrap_or_default())?;
+    let mut modifiers = parse_modifiers(modifier_mask);
+    let state_from_modifiers = parse_modifiers_to_state(modifier_mask);
+
+    // The associated text is not delivered, but a broken list breaks the report.
+    if let Some(text) = split.next().filter(|text| !text.is_empty()) {
+        for number in text.split(':') {
+            parse_scalar(number)?;
+        }
+    }
+    if split.next().is_some() {
+        return Err(could_not_parse_event_error());
+    }
 
     let (mut keycode, state_from_keycode) = {
         if let Some((special_key_code, state)) = translate_functional_key_code(codepoint) {
             (special_key_code, state)
-        } else if let Some(c) = char::from_u32(codepoint) {
+        } else {
             (
                 match c {
                     '\x1B' => KeyCode::Esc,
@@ -592,8 +627,6 @@ pub(crate) fn parse_csi_u_encoded_key_code(buffer: &[u8]) -> io::Result<Option<I
                 },
                 KeyEventState::empty(),
             )
-        } else {
-            return Err(could_not_parse_event_error());
         }
     };
 
@@ -625,12 +658,9 @@ pub(crate) fn parse_csi_u_encoded_key_code(buffer: &[u8]) -> io::Result<Option<I
     // and the terminal sends a keyboard event containing shift, the sequence will
     // contain an additional codepoint separated by a ':' character which contains
     // the shifted character according to the keyboard layout.
-    if modifiers.contains(KeyModifiers::SHIFT) {
-        if let Some(shifted_c) = codepoints
-            .next()
-            .and_then(|codepoint| codepoint.parse::<u32>().ok())
-            .and_then(char::from_u32)
-        {
+    // A named key such as Enter keeps its name.
+    if modifiers.contains(KeyModifiers::SHIFT) && matches!(keycode, KeyCode::Char(_)) {
+        if let Some(shifted_c) = shifted {
             keycode = KeyCode::Char(shifted_c);
             modifiers.set(KeyModifiers::SHIFT, false);
         }
@@ -650,23 +680,17 @@ pub(crate) fn parse_csi_special_key_code(buffer: &[u8]) -> io::Result<Option<Int
     assert!(buffer.starts_with(b"\x1B[")); // ESC [
     assert!(buffer.ends_with(b"~"));
 
-    let s = std::str::from_utf8(&buffer[2..buffer.len() - 1])
-        .map_err(|_| could_not_parse_event_error())?;
-    let mut split = s.split(';');
+    let mut split = csi_params(&buffer[2..buffer.len() - 1])?.split(';');
 
     // This CSI sequence can be a list of semicolon-separated numbers.
     let first = next_parsed::<u8>(&mut split)?;
 
-    let (modifiers, kind, state) =
-        if let Ok((modifier_mask, kind_code)) = modifier_and_kind_parsed(&mut split) {
-            (
-                parse_modifiers(modifier_mask),
-                parse_key_event_kind(kind_code),
-                parse_modifiers_to_state(modifier_mask),
-            )
-        } else {
-            (KeyModifiers::NONE, KeyEventKind::Press, KeyEventState::NONE)
-        };
+    let (modifier_mask, kind) = parse_modifier_field(split.next().unwrap_or_default())?;
+    if split.next().is_some() {
+        return Err(could_not_parse_event_error());
+    }
+    let modifiers = parse_modifiers(modifier_mask);
+    let state = parse_modifiers_to_state(modifier_mask);
 
     let keycode = match first {
         1 | 7 => KeyCode::Home,
@@ -697,17 +721,16 @@ pub(crate) fn parse_csi_rxvt_mouse(buffer: &[u8]) -> io::Result<Option<InternalE
     assert!(buffer.starts_with(b"\x1B[")); // ESC [
     assert!(buffer.ends_with(b"M"));
 
-    let s = std::str::from_utf8(&buffer[2..buffer.len() - 1])
-        .map_err(|_| could_not_parse_event_error())?;
-    let mut split = s.split(';');
+    let mut split = csi_params(&buffer[2..buffer.len() - 1])?.split(';');
 
     let cb = next_parsed::<u8>(&mut split)?
         .checked_sub(32)
         .ok_or_else(could_not_parse_event_error)?;
     let (kind, modifiers) = parse_cb(cb)?;
 
-    let cx = next_parsed::<u16>(&mut split)? - 1;
-    let cy = next_parsed::<u16>(&mut split)? - 1;
+    let cx = next_position(&mut split)?;
+    let cy = next_position(&mut split)?;
+    end_of_mouse_report(&mut split)?;
 
     Ok(Some(InternalEvent::Event(Event::Mouse(MouseEvent {
         kind,
@@ -734,8 +757,13 @@ pub(crate) fn parse_csi_normal_mouse(buffer: &[u8]) -> io::Result<Option<Interna
     // See http://www.xfree86.org/current/ctlseqs.html#Mouse%20Tracking
     // The upper left character position on the terminal is denoted as 1,1.
     // Subtract 1 to keep it synced with cursor
-    let cx = u16::from(buffer[4].saturating_sub(32)) - 1;
-    let cy = u16::from(buffer[5].saturating_sub(32)) - 1;
+    let position = |byte: u8| {
+        byte.checked_sub(33)
+            .map(u16::from)
+            .ok_or_else(could_not_parse_event_error)
+    };
+    let cx = position(buffer[4])?;
+    let cy = position(buffer[5])?;
 
     Ok(Some(InternalEvent::Event(Event::Mouse(MouseEvent {
         kind,
@@ -754,9 +782,7 @@ pub(crate) fn parse_csi_sgr_mouse(buffer: &[u8]) -> io::Result<Option<InternalEv
         return Ok(None);
     }
 
-    let s = std::str::from_utf8(&buffer[3..buffer.len() - 1])
-        .map_err(|_| could_not_parse_event_error())?;
-    let mut split = s.split(';');
+    let mut split = csi_params(&buffer[3..buffer.len() - 1])?.split(';');
 
     let cb = next_parsed::<u8>(&mut split)?;
     let (kind, modifiers) = parse_cb(cb)?;
@@ -764,8 +790,9 @@ pub(crate) fn parse_csi_sgr_mouse(buffer: &[u8]) -> io::Result<Option<InternalEv
     // See http://www.xfree86.org/current/ctlseqs.html#Mouse%20Tracking
     // The upper left character position on the terminal is denoted as 1,1.
     // Subtract 1 to keep it synced with cursor
-    let cx = next_parsed::<u16>(&mut split)? - 1;
-    let cy = next_parsed::<u16>(&mut split)? - 1;
+    let cx = next_position(&mut split)?;
+    let cy = next_position(&mut split)?;
+    end_of_mouse_report(&mut split)?;
 
     // When button 3 in Cb is used to represent mouse release, you can't tell which button was
     // released. SGR mode solves this by having the sequence end with a lowercase m if it's a
@@ -847,7 +874,7 @@ pub(crate) fn parse_csi_bracketed_paste(buffer: &[u8]) -> io::Result<Option<Inte
     if !buffer.ends_with(b"\x1b[201~") {
         Ok(None)
     } else {
-        let paste = String::from_utf8_lossy(&buffer[6..buffer.len() - 6]).to_string();
+        let paste = String::from_utf8_lossy(&buffer[6..buffer.len() - 6]).into_owned();
         Ok(Some(InternalEvent::Event(Event::Paste(paste))))
     }
 }

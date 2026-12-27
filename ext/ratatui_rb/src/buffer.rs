@@ -6,22 +6,63 @@
 #![allow(clippy::wrong_self_convention)]
 
 use std::cell::RefCell;
+use std::mem::{size_of, size_of_val};
 
-use magnus::{function, method, prelude::*, Error, IntoValue, RModule, Ruby, Value};
+use magnus::{function, method, prelude::*, DataTypeFunctions, Error, IntoValue, RModule, Ruby, TypedData, Value};
+use rb_sys::tracking_allocator::ManuallyTracked;
 use ratatui::buffer::{Buffer, Cell};
+use ratatui::crossterm::terminal::MAX_SCREEN_CELLS;
 
 use crate::geometry::RRect;
 use crate::style::{color_from_value, style_from_value, RStyle};
 
-#[magnus::wrap(class = "Ratatui::Cell", free_immediately, size)]
-#[derive(Clone)]
-pub struct RCell(pub Cell);
+// CompactString stores short symbols inside the cell. Longer ones own a
+// separate allocation; count their payload, not the bytes already in the grid.
+pub(crate) fn symbol_bytes(cell: &Cell) -> usize {
+    let len = cell.symbol().len();
+    if len > size_of::<String>() { len } else { 0 }
+}
+
+pub(crate) fn grid_bytes(buffer: &Buffer) -> usize {
+    size_of::<Cell>() * buffer.content.capacity()
+}
+
+pub(crate) fn update_charge(charge: &ManuallyTracked<()>, bytes: usize) {
+    let before = charge.memsize_delta() as usize;
+    if bytes > before {
+        charge.increase_memory_usage(bytes - before);
+    } else if bytes < before {
+        charge.decrease_memory_usage(before - bytes);
+    }
+}
+
+// Deferred finalizers release the allocation charges through the Ruby GC API.
+#[derive(TypedData)]
+#[magnus(class = "Ratatui::Cell", size)]
+pub struct RCell(pub Cell, Option<ManuallyTracked<()>>);
+
+impl From<Cell> for RCell {
+    fn from(cell: Cell) -> Self {
+        let bytes = symbol_bytes(&cell);
+        Self(cell, (bytes >= 4096).then(|| ManuallyTracked::new(bytes)))
+    }
+}
+
+impl DataTypeFunctions for RCell {
+    fn size(&self) -> usize {
+        let heap = self.1.as_ref().map_or_else(
+            || symbol_bytes(&self.0),
+            |charge| charge.memsize_delta() as usize,
+        );
+        size_of_val(self) + heap
+    }
+}
 
 impl RCell {
     fn new(symbol: String) -> Self {
         let mut cell = Cell::default();
         cell.set_symbol(&symbol);
-        Self(cell)
+        Self::from(cell)
     }
 
     fn symbol(&self) -> String {
@@ -35,25 +76,25 @@ impl RCell {
     fn set_symbol(&self, symbol: String) -> Self {
         let mut cell = self.0.clone();
         cell.set_symbol(&symbol);
-        Self(cell)
+        Self::from(cell)
     }
 
     fn set_fg(ruby: &Ruby, rb_self: &Self, color: Value) -> Result<Self, Error> {
         let mut cell = rb_self.0.clone();
         cell.set_fg(color_from_value(ruby, color)?);
-        Ok(Self(cell))
+        Ok(Self::from(cell))
     }
 
     fn set_bg(ruby: &Ruby, rb_self: &Self, color: Value) -> Result<Self, Error> {
         let mut cell = rb_self.0.clone();
         cell.set_bg(color_from_value(ruby, color)?);
-        Ok(Self(cell))
+        Ok(Self::from(cell))
     }
 
     fn set_style(ruby: &Ruby, rb_self: &Self, style: Value) -> Result<Self, Error> {
         let mut cell = rb_self.0.clone();
         cell.set_style(style_from_value(ruby, style)?);
-        Ok(Self(cell))
+        Ok(Self::from(cell))
     }
 
     fn inspect(&self) -> String {
@@ -61,16 +102,57 @@ impl RCell {
     }
 }
 
-#[magnus::wrap(class = "Ratatui::Buffer", free_immediately, size)]
-pub struct RBuffer(pub RefCell<Buffer>);
+#[derive(TypedData)]
+#[magnus(class = "Ratatui::Buffer", size)]
+pub struct RBuffer(pub RefCell<Buffer>, ManuallyTracked<()>);
+
+impl DataTypeFunctions for RBuffer {
+    fn size(&self) -> usize {
+        size_of_val(self) + self.1.memsize_delta() as usize
+    }
+}
+
+impl From<Buffer> for RBuffer {
+    fn from(buffer: Buffer) -> Self {
+        let symbols = buffer.content.iter().map(symbol_bytes).sum();
+        Self::with_symbols(buffer, symbols)
+    }
+}
+
+pub(crate) fn check_grid(ruby: &Ruby, width: u16, height: u16) -> Result<(), Error> {
+    if u32::from(width) * u32::from(height) > MAX_SCREEN_CELLS {
+        return Err(Error::new(
+            ruby.exception_range_error(),
+            format!("grid exceeds {MAX_SCREEN_CELLS} cells"),
+        ));
+    }
+    Ok(())
+}
 
 impl RBuffer {
-    fn empty(area: &RRect) -> Self {
-        Self(RefCell::new(Buffer::empty(area.0)))
+    fn with_symbols(buffer: Buffer, symbols: usize) -> Self {
+        let charge = ManuallyTracked::new(grid_bytes(&buffer) + symbols);
+        Self(RefCell::new(buffer), charge)
     }
 
-    fn filled(area: &RRect, cell: &RCell) -> Self {
-        Self(RefCell::new(Buffer::filled(area.0, cell.0.clone())))
+    fn update_symbols(&self, buffer: &Buffer, removed: usize, added: usize) {
+        let bytes = (self.1.memsize_delta() as usize).saturating_sub(removed).max(grid_bytes(buffer));
+        update_charge(&self.1, bytes + added);
+    }
+
+    fn empty(ruby: &Ruby, area: &RRect) -> Result<Self, Error> {
+        check_grid(ruby, area.0.width, area.0.height)?;
+        Ok(Self::with_symbols(Buffer::empty(area.0), 0))
+    }
+
+    fn filled(ruby: &Ruby, area: &RRect, cell: &RCell) -> Result<Self, Error> {
+        const MAX_SYMBOL_BYTES: usize = 64 * 1024 * 1024;
+        check_grid(ruby, area.0.width, area.0.height)?;
+        if cell.0.symbol().len().saturating_mul(area.0.area() as usize) > MAX_SYMBOL_BYTES {
+            return Err(Error::new(ruby.exception_range_error(), "repeated cell symbols exceed 64 MiB"));
+        }
+        let symbols = symbol_bytes(&cell.0) * area.0.area() as usize;
+        Ok(Self::with_symbols(Buffer::filled(area.0, cell.0.clone()), symbols))
     }
 
     fn area(&self) -> RRect {
@@ -98,7 +180,7 @@ impl RBuffer {
     }
 
     fn content(ruby: &Ruby, rb_self: &Self) -> magnus::RArray {
-        ruby.ary_from_iter(rb_self.0.borrow().content().iter().cloned().map(RCell))
+        ruby.ary_from_iter(rb_self.0.borrow().content().iter().cloned().map(RCell::from))
     }
 
     fn cell(ruby: &Ruby, rb_self: &Self, x: u16, y: u16) -> Value {
@@ -107,13 +189,32 @@ impl RBuffer {
             .borrow()
             .cell((x, y))
             .cloned()
-            .map(RCell)
+            .map(RCell::from)
             .into_value_with(ruby)
     }
 
     fn set_string(ruby: &Ruby, rb_self: &Self, x: u16, y: u16, string: String, style: Value) -> Result<(), Error> {
         let style = style_from_value(ruby, style)?;
-        rb_self.0.borrow_mut().set_string(x, y, string, style);
+        let mut buffer = rb_self.0.borrow_mut();
+        if buffer.cell((x, y)).is_none() {
+            return Err(Error::new(
+                ruby.exception_arg_error(),
+                format!("position ({x}, {y}) is outside the buffer area"),
+            ));
+        }
+        // A grapheme can occupy at most as many cells as it has UTF-8 bytes.
+        // Avoid the extra pass entirely for short writes into inline-only grids.
+        if string.len() <= size_of::<String>() && rb_self.1.memsize_delta() as usize == grid_bytes(&buffer) {
+            buffer.set_string(x, y, string, style);
+        } else {
+            let start = buffer.index_of(x, y);
+            let len = string.len().min(usize::from(buffer.area.right() - x));
+            let range = start..start + len;
+            let removed = buffer.content[range.clone()].iter().map(symbol_bytes).sum();
+            buffer.set_string(x, y, string, style);
+            let added = buffer.content[range].iter().map(symbol_bytes).sum();
+            rb_self.update_symbols(&buffer, removed, added);
+        }
         Ok(())
     }
 
@@ -127,7 +228,9 @@ impl RBuffer {
         let mut buffer = rb_self.0.borrow_mut();
         match buffer.cell_mut((x, y)) {
             Some(slot) => {
+                let removed = symbol_bytes(slot);
                 *slot = cell.0.clone();
+                rb_self.update_symbols(&buffer, removed, symbol_bytes(&cell.0));
                 Ok(())
             }
             None => Err(Error::new(
@@ -137,12 +240,19 @@ impl RBuffer {
         }
     }
 
-    fn resize(&self, area: &RRect) {
-        self.0.borrow_mut().resize(area.0);
+    fn resize(ruby: &Ruby, rb_self: &Self, area: &RRect) -> Result<(), Error> {
+        check_grid(ruby, area.0.width, area.0.height)?;
+        let mut buffer = rb_self.0.borrow_mut();
+        buffer.resize(area.0);
+        let symbols: usize = buffer.content.iter().map(symbol_bytes).sum();
+        update_charge(&rb_self.1, grid_bytes(&buffer) + symbols);
+        Ok(())
     }
 
     fn reset(&self) {
-        self.0.borrow_mut().reset();
+        let mut buffer = self.0.borrow_mut();
+        buffer.reset();
+        update_charge(&self.1, grid_bytes(&buffer));
     }
 
     fn inspect(&self) -> String {

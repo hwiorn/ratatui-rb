@@ -149,18 +149,23 @@ ensure
 end
 ```
 
-With the protocol, keys also report `:repeat` and `:release`. The call waits up
-to 2 seconds for a terminal that never answers, with other threads running; an
-interrupt takes effect when the wait ends, and keys typed meanwhile arrive
-afterwards. Do not close the terminal during the call, or its answer goes to
-whatever reads next. Call it before other threads read events or draw: a `read`
-that starts just as the query does can block every Ruby thread until the query
-ends, and if the answer arrives while a `draw` block is open, the call raises
-`RuntimeError` (the terminal is busy) without turning the mode on, and can be
-made again. A terminal that answers only half of the question hangs the call: no
-thread gets input after that and `SIGTERM` does not end the process. If the
-terminal then closes, the process uses a whole CPU until `SIGKILL` ends it. On
-Windows the call returns false.
+With the protocol, keys also report `:repeat` and `:release`. Request it before
+starting other readers or drawing. On Unix a single two-second deadline covers
+the keyboard flags and device attributes. A missing or partial reply no longer
+leaves a reader waiting forever. Keys received during the query are delivered
+in order, and old replies do not enable the mode. Windows returns false.
+
+An unfinished paste or partial character takes priority over the probe. If
+the application has not drained its input, the probe stops reading ahead after
+4,096 events or 1 MiB of queued paste storage. A single paste stays intact
+even if it crosses this read-ahead budget. Read the input before retrying.
+Keep the same terminal open until the query returns.
+
+Unix CSI sequences are limited to 256 bytes including the final byte. Unknown,
+malformed and oversized reports do not generate a fallback key press. A
+bracketed paste of up to 8 MiB is returned as one event, with invalid UTF-8
+replaced by U+FFFD. Larger pastes are discarded through the closing marker;
+control bytes inside are not interpreted as commands.
 
 ### Mouse events
 
@@ -265,9 +270,21 @@ Other private sequences from the terminal (`ESC [ ?` or `ESC [ >` up to the
 final byte) that have no event are dropped. Typed input can look like one: after
 Alt+[ and then `>`, every byte from 0x20 to 0x3F (space, digits and most
 punctuation), and the byte that ends the sequence, is taken as part of it
-(`Alt+[ > space / h i` gives only `i`). OSC, DCS and APC answers, such as
-the reply to a background colour query (`ESC ] 11 ; ? BEL`), are not parsed: they
-arrive as key events, starting with a key held with Alt.
+(`Alt+[ > space / h i` gives only `i`).
+
+On Unix, numeric OSC replies (`ESC ] number ;`, one to five digits), DCS
+version and status replies (`ESC P > |`, `ESC P 0 $ r`, `ESC P 1 + r` and
+the corresponding success/failure forms), and Kitty graphics responses
+(`ESC _ G`) are skipped through ST (`ESC \`). OSC also accepts BEL. Their
+bodies are not buffered or reported as keys. A new escape sequence or a
+control key such as Ctrl+C interrupts a truncated response. Bracketed paste
+contents are never interpreted this way.
+
+A standalone Alt+], Alt+P or Alt+_ remains a key when no further bytes are
+waiting. If a terminal pauses immediately after one of those two-byte
+introducers, the later bytes cannot be distinguished from typing. Conversely,
+typing a complete response prefix can hide subsequent text until its
+terminator or an interrupting control key.
 
 ## Handling multiple event sources
 

@@ -87,6 +87,24 @@ RSpec.describe "Ratatui::Terminal when the terminal goes away",
     expect(status.termsig).to eq(hangup), "child ended with #{status.inspect}"
   end
 
+  it "ends a waiting event read on a lost PTY despite ignored SIGHUP" do
+    status, report = hang_up(<<~RUBY)
+      require "timeout"
+      trap("HUP", "IGNORE")
+      Ratatui::Events.poll(0)
+      ready.call
+      begin
+        Timeout.timeout(2) { Ratatui::Events.read }
+      rescue Timeout::Error
+        File.write(report, "timeout")
+      rescue RuntimeError, IOError
+        File.write(report, "disconnected")
+      end
+    RUBY
+    expect(status.success?).to be(true)
+    expect(report).to eq("disconnected")
+  end
+
   it "exits successfully when SIGHUP is ignored" do
     status, report = hang_up(<<~RUBY)
       trap("HUP", "IGNORE")
@@ -238,6 +256,66 @@ RSpec.describe "Ratatui::Terminal freeing the cursor", skip: (Gem.win_platform? 
     it "writes nothing more when #{name}" do
       expect(after_leaving("#{body}\nt.close")).to eq("")
       expect(after_leaving(body)).to eq("")
+    end
+  end
+end
+
+RSpec.describe "supervised terminal", skip: Gem.win_platform? do
+  # allium:bounded-recovery
+  it "recovers input mode when PTY output is suspended", skip: !RUBY_PLATFORM.include?("linux") do
+    Tempfile.create("supervision") do |report|
+      body = <<~'CHILD'
+        terminal = Ratatui::Terminal.new
+        terminal.hide_cursor
+        # Linux TCXONC, TCOOFF: deterministic backpressure even for a short reset.
+        File.open("/dev/tty", "w") { |tty| tty.ioctl(0x540A, 0) }
+        Process.kill(:KILL, Process.pid)
+      CHILD
+      script = <<~RUBY
+        before = `stty -g`
+        status = Ratatui::Terminal.supervise(RbConfig.ruby, "-I", #{PtyHelpers::LIB.inspect},
+                                             "-rratatui", "-e", #{body.inspect})
+        sent = File.open("/dev/tty", "w") { |tty| tty.write_nonblock("x", exception: false) }
+        File.write(#{report.path.inspect}, [status.termsig, before == `stty -g`, sent].join(":"))
+      RUBY
+      PTY.spawn(RbConfig.ruby, "-I", PtyHelpers::LIB, "-rratatui", "-e", script) do |_reader, writer, pid|
+        writer.winsize = [24, 80]
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+        until Process.wait(pid, Process::WNOHANG)
+          if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+            Process.kill(:KILL, pid)
+            Process.wait(pid)
+            raise "supervisor blocked on output"
+          end
+          sleep 0.02
+        end
+      end
+      expect(File.read(report.path)).to eq("9:true:1")
+    end
+  end
+
+  # allium:terminal-recovery
+  { "Process.kill(:KILL, Process.pid)" => 9, "raise NoMemoryError" => 1, "exit! 0" => 0 }.each do |action, code|
+    it "restores the shell after #{action}" do
+      script = <<~RUBY
+        before = `stty -g`
+        body = 't = Ratatui::Terminal.new; t.hide_cursor; t.enable_bracketed_paste; #{action}'
+        status = Ratatui::Terminal.supervise(RbConfig.ruby, "-I", #{PtyHelpers::LIB.inspect}, "-rratatui", "-e", body)
+        puts "RESULT:%s:%s" % [status.termsig || status.exitstatus, before == `stty -g`]
+      RUBY
+      output = +"".b
+      PTY.spawn(RbConfig.ruby, "-I", PtyHelpers::LIB, "-rratatui", "-e", script) do |reader, writer, pid|
+        writer.winsize = [24, 80]
+        begin
+          loop do
+            raise "child timeout" unless IO.select([reader], nil, nil, 10)
+            output << reader.readpartial(4096)
+          end
+        rescue EOFError, Errno::EIO
+          Process.wait(pid)
+        end
+      end
+      expect(output).to include("RESULT:#{code}:true", "\e[?25h", "\e[<u", "\e[?1049l", "\e[?2004l", "\e[<u\e[0m\e[?1049l")
     end
   end
 end

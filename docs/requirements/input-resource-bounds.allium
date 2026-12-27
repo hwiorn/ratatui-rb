@@ -1,0 +1,4 @@
+# REQ-INPUT-4
+default bounded-replies: When applications read public events → unrelated device replies cannot accumulate, satisfy a future request or consume later user input.
+# REQ-INPUT-5
+default bounded-query: When keyboard probing encounters backpressure or a flood of user input → give up within the deadline and a finite read-ahead budget while preserving all public events in order.

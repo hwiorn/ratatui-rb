@@ -1,0 +1,10 @@
+# REQ-MEM-3
+default bounded-grid: When a Buffer or Terminal allocation exceeds 1048576 cells, or a fill repeats over 64 MiB of symbol bytes → reject before allocation, leave the existing object usable and restore the tty after failed setup.
+# REQ-MEM-4
+default bounded-initialization: When opening and closing terminals repeatedly → install at most one panic-restoration hook and restore console settings even after a failure entering the alternate screen.
+# REQ-MEM-5
+default grid-storage: When cells, buffers, snapshots and terminal grids retain large native allocations → count the storage for Ruby GC without rescanning an entire grid for each draw; refresh counts on resize and release them on collection.
+# REQ-MEM-6
+default safe-buffer-write: When Buffer.set_string starts outside its area → raise ArgumentError without panicking or modifying the buffer.
+# REQ-MEM-8
+default free-disconnected-grids: When a terminal is collected after stdout fails or a fork makes it someone else's screen → release native grids without repeating failed cursor writes or writing from the child to its parent's screen.

@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, io, time::Duration};
+use std::{io, time::Duration};
 
 use mio::{unix::SourceFd, Events, Interest, Poll, Token};
 use signal_hook_mio::v1_0::Signals;
@@ -6,8 +6,10 @@ use signal_hook_mio::v1_0::Signals;
 #[cfg(feature = "event-stream")]
 use crate::event::sys::Waker;
 use crate::event::{
-    source::EventSource,
-    sys::unix::parse::{cuts_off_report, parse_event},
+    source::{
+        unix::parser::{input_pending, Parser},
+        EventSource,
+    },
     timeout::PollTimeout,
     Event, InternalEvent,
 };
@@ -28,6 +30,7 @@ pub(crate) struct UnixInternalEventSource {
     poll: Poll,
     events: Events,
     parser: Parser,
+    pending: bool,
     tty_buffer: [u8; TTY_BUFFER_SIZE],
     tty_fd: FileDesc<'static>,
     signals: Signals,
@@ -36,6 +39,33 @@ pub(crate) struct UnixInternalEventSource {
 }
 
 impl UnixInternalEventSource {
+    // Mio is edge triggered: keep readiness across calls when we stop early.
+    fn read_pending(&mut self, timeout: &PollTimeout) -> io::Result<Option<InternalEvent>> {
+        while self.pending {
+            match self.tty_fd.read(&mut self.tty_buffer) {
+                Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
+                Ok(n) => {
+                    let pending = input_pending(&self.tty_fd);
+                    self.pending = pending.as_ref().copied().unwrap_or(false);
+                    self.parser.advance(&self.tty_buffer[..n], self.pending);
+                    if let Err(e) = pending {
+                        return Err(e);
+                    }
+                    if let Some(event) = self.parser.next() {
+                        return Ok(Some(event));
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => self.pending = false,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted && !timeout.elapsed() => {}
+                Err(e) => return Err(e),
+            }
+            if timeout.elapsed() {
+                break;
+            }
+        }
+        Ok(None)
+    }
+
     pub fn new() -> io::Result<Self> {
         UnixInternalEventSource::from_file_descriptor(tty_fd()?)
     }
@@ -58,6 +88,7 @@ impl UnixInternalEventSource {
             poll,
             events: Events::with_capacity(3),
             parser: Parser::default(),
+            pending: false,
             tty_buffer: [0u8; TTY_BUFFER_SIZE],
             tty_fd: input_fd,
             signals,
@@ -68,12 +99,22 @@ impl UnixInternalEventSource {
 }
 
 impl EventSource for UnixInternalEventSource {
+    fn ready_for_query(&self) -> io::Result<bool> {
+        self.parser.ready_for_query(&self.tty_fd)
+    }
+
     fn try_read(&mut self, timeout: Option<Duration>) -> io::Result<Option<InternalEvent>> {
         if let Some(event) = self.parser.next() {
             return Ok(Some(event));
         }
 
         let timeout = PollTimeout::new(timeout);
+        if self.pending {
+            let event = self.read_pending(&timeout)?;
+            if event.is_some() || timeout.elapsed() {
+                return Ok(event);
+            }
+        }
 
         loop {
             if let Err(e) = self.poll.poll(&mut self.events, timeout.leftover()) {
@@ -92,36 +133,16 @@ impl EventSource for UnixInternalEventSource {
                 return Ok(None);
             }
 
+            let mut tty_closed = false;
+            for event in self.events.iter() {
+                if event.token() == TTY_TOKEN {
+                    self.pending = true;
+                    tty_closed = event.is_read_closed() || event.is_error();
+                }
+            }
             for token in self.events.iter().map(|x| x.token()) {
                 match token {
-                    TTY_TOKEN => {
-                        loop {
-                            match self.tty_fd.read(&mut self.tty_buffer) {
-                                Ok(read_count) => {
-                                    if read_count > 0 {
-                                        self.parser.advance(
-                                            &self.tty_buffer[..read_count],
-                                            read_count == TTY_BUFFER_SIZE,
-                                        );
-                                    }
-                                }
-                                Err(e) => {
-                                    // No more data to read at the moment. We will receive another event
-                                    if e.kind() == io::ErrorKind::WouldBlock {
-                                        break;
-                                    }
-                                    // once more data is available to read.
-                                    else if e.kind() == io::ErrorKind::Interrupted {
-                                        continue;
-                                    }
-                                }
-                            };
-
-                            if let Some(event) = self.parser.next() {
-                                return Ok(Some(event));
-                            }
-                        }
-                    }
+                    TTY_TOKEN => {}
                     SIGNAL_TOKEN => {
                         if self.signals.pending().next() == Some(signal_hook::consts::SIGWINCH) {
                             // TODO Should we remove tput?
@@ -148,6 +169,14 @@ impl EventSource for UnixInternalEventSource {
                 }
             }
 
+            if let Some(event) = self.read_pending(&timeout)? {
+                return Ok(Some(event));
+            }
+
+            if tty_closed {
+                return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+            }
+
             // Processing above can take some time, check if timeout expired
             if timeout.elapsed() {
                 return Ok(None);
@@ -158,86 +187,5 @@ impl EventSource for UnixInternalEventSource {
     #[cfg(feature = "event-stream")]
     fn waker(&self) -> Waker {
         self.waker.clone()
-    }
-}
-
-//
-// Following `Parser` structure exists for two reasons:
-//
-//  * mimic anes Parser interface
-//  * move the advancing, parsing, ... stuff out of the `try_read` method
-//
-#[derive(Debug)]
-struct Parser {
-    buffer: Vec<u8>,
-    internal_events: VecDeque<InternalEvent>,
-}
-
-impl Default for Parser {
-    fn default() -> Self {
-        Parser {
-            // This buffer is used for -> 1 <- ANSI escape sequence. Are we
-            // aware of any ANSI escape sequence that is bigger? Can we make
-            // it smaller?
-            //
-            // Probably not worth spending more time on this as "there's a plan"
-            // to use the anes crate parser.
-            buffer: Vec::with_capacity(256),
-            // TTY_BUFFER_SIZE is 1_024 bytes. How many ANSI escape sequences can
-            // fit? What is an average sequence length? Let's guess here
-            // and say that the average ANSI escape sequence length is 8 bytes. Thus
-            // the buffer size should be 1024/8=128 to avoid additional allocations
-            // when processing large amounts of data.
-            //
-            // There's no need to make it bigger, because when you look at the `try_read`
-            // method implementation, all events are consumed before the next TTY_BUFFER
-            // is processed -> events pushed.
-            internal_events: VecDeque::with_capacity(128),
-        }
-    }
-}
-
-impl Parser {
-    fn advance(&mut self, buffer: &[u8], more: bool) {
-        for (idx, byte) in buffer.iter().enumerate() {
-            let more = idx + 1 < buffer.len() || more;
-
-            if cuts_off_report(&self.buffer, *byte) {
-                self.buffer.clear();
-            }
-            self.buffer.push(*byte);
-
-            // Two escapes are two keys, or Esc before a sequence of its own:
-            // give the first and go on with the second.
-            if self.buffer == b"\x1B\x1B" {
-                let esc = crate::event::Event::Key(crate::event::KeyCode::Esc.into());
-                self.internal_events.push_back(InternalEvent::Event(esc));
-                self.buffer.pop();
-            }
-
-            match parse_event(&self.buffer, more) {
-                Ok(Some(ie)) => {
-                    self.internal_events.push_back(ie);
-                    self.buffer.clear();
-                }
-                Ok(None) => {
-                    // Event can't be parsed, because we don't have enough bytes for
-                    // the current sequence. Keep the buffer and process next bytes.
-                }
-                Err(_) => {
-                    // Event can't be parsed (not enough parameters, parameter is not a number, ...).
-                    // Clear the buffer and continue with another sequence.
-                    self.buffer.clear();
-                }
-            }
-        }
-    }
-}
-
-impl Iterator for Parser {
-    type Item = InternalEvent;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.internal_events.pop_front()
     }
 }

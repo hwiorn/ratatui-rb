@@ -103,7 +103,7 @@ RSpec.describe "Ratatui::Events terminal reports", skip: (Gem.win_platform? && "
     end
   end
 
-  # These are not parsed: the answer itself arrives as key events.
+  # An unsolicited device response must not be mistaken for typed commands.
   describe "an OSC, DCS or APC answer" do
     {
       "OSC ended by BEL" => "\e]11;rgb:1e1e/1e1e/2e2e\a",
@@ -111,8 +111,8 @@ RSpec.describe "Ratatui::Events terminal reports", skip: (Gem.win_platform? && "
       "DCS" => "\eP>|term 1.0\e\\",
       "APC" => "\e_Gi=1;OK\e\\"
     }.each do |kind, answer|
-      it "swallows no key after it: #{kind}" do
-        expect(events_of("#{answer}ab\x03").last(3)).to eq([key("a"), key("b"), key("c", :ctrl)])
+      it "discards the response and swallows no key after it: #{kind}" do
+        expect(events_of("#{answer}ab\x03")).to eq([key("a"), key("b"), key("c", :ctrl)])
       end
     end
   end

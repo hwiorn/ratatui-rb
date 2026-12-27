@@ -8,9 +8,11 @@
 
 use std::cell::{Cell, RefCell};
 use std::io::{self, stdout, ErrorKind, Stdout, Write};
+#[cfg(unix)]
+use std::io::IsTerminal;
 use std::process;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 #[cfg(unix)]
 use std::time::{Duration, Instant};
 
@@ -35,18 +37,22 @@ use ratatui::crossterm::style::Print;
 #[cfg(unix)]
 use ratatui::crossterm::{event, terminal::is_raw_mode_enabled};
 use ratatui::crossterm::terminal::{
-    supports_keyboard_enhancement, BeginSynchronizedUpdate, EndSynchronizedUpdate,
+    enable_raw_mode, supports_keyboard_enhancement, BeginSynchronizedUpdate, EndSynchronizedUpdate,
+    EnterAlternateScreen,
 };
 use ratatui::crossterm::{execute, queue, Command};
 use ratatui::text::Span;
 use ratatui::{Frame, Terminal};
 
-use crate::buffer::{RBuffer, RCell};
+use rb_sys::tracking_allocator::ManuallyTracked;
+
+use crate::buffer::{check_grid, grid_bytes, update_charge, RBuffer, RCell};
 use crate::events::without_gvl;
 use crate::geometry::{RRect, RSize};
 #[cfg(unix)]
 use crate::input_reader::{reads_without_blocking, Answer};
 use crate::style::style_from_value;
+use crate::tracked_backend::TrackedBackend;
 use crate::widgets;
 
 /// The process of each close now under way. A close can release the GVL, and a
@@ -179,7 +185,7 @@ impl RFrame {
         // SAFETY: see `area`.
         let frame = unsafe { &mut *ptr };
         let cell = position(x, y).and_then(|at| frame.buffer_mut().cell(at).cloned());
-        Ok(cell.map(RCell))
+        Ok(cell.map(RCell::from))
     }
 
     fn set_cell_style(
@@ -216,13 +222,32 @@ fn position(x: i64, y: i64) -> Option<(u16, u16)> {
 }
 
 enum TerminalKind {
-    Crossterm(Terminal<CrosstermBackend<Stdout>>),
-    Test(Terminal<TestBackend>),
+    Crossterm(Terminal<TrackedBackend<CrosstermBackend<Stdout>>>),
+    Test(Terminal<TrackedBackend<TestBackend>>),
 }
 
-#[magnus::wrap(class = "Ratatui::Terminal", free_immediately, size)]
+impl TerminalKind {
+    // The back buffer is reset after each frame. The test backend retains
+    // an additional copy of the displayed cells, including heap symbols.
+    fn storage(&mut self) -> usize {
+        match self {
+            Self::Crossterm(t) => {
+                2 * grid_bytes(t.current_buffer_mut()) + t.backend().bytes + t.backend().table_bytes()
+            }
+            Self::Test(t) => {
+                3 * grid_bytes(t.backend().inner.buffer())
+                    + 2 * t.backend().bytes
+                    + t.backend().table_bytes()
+            }
+        }
+    }
+}
+
+#[derive(TypedData)]
+#[magnus(class = "Ratatui::Terminal", size)]
 pub struct RTerminal {
     inner: RefCell<TerminalKind>,
+    grids: ManuallyTracked<()>,
     closed: Cell<bool>,
     /// Set while `restore` holds the terminal, which it can do without the GVL.
     closing: Cell<bool>,
@@ -232,6 +257,9 @@ pub struct RTerminal {
     generation: Arc<AtomicU64>,
     bracketed_paste: Cell<bool>,
     keyboard_enhancement: Cell<bool>,
+    // Pop on the same tty even if the caller redirects stdout after a push.
+    #[cfg(unix)]
+    keyboard_tty: RefCell<Option<std::fs::File>>,
     mouse: Cell<Option<Motion>>,
     /// Set from a synchronized draw's begin mark until its end mark is tried. A
     /// draw block suspended in a fiber never gets that far.
@@ -255,6 +283,20 @@ fn switch_mode(mode: &Cell<bool>, on: bool, command: impl Command) -> io::Result
         mode.set(on);
     }
     out.flush()
+}
+
+#[cfg(unix)]
+fn write_flags(tty: &mut std::fs::File, command: impl Command) -> io::Result<()> {
+    let mut bytes = Vec::with_capacity(8);
+    queue!(bytes, command)?;
+    tty.write_all(&bytes)
+}
+
+#[cfg(unix)]
+fn recording_to_file() -> io::Result<bool> {
+    use std::os::fd::AsFd;
+    let fd = stdout().as_fd().try_clone_to_owned()?;
+    Ok(std::fs::File::from(fd).metadata()?.is_file())
 }
 
 /// Which mouse movements are reported.
@@ -442,14 +484,43 @@ where
     Ok(cursor_placed.load(Ordering::SeqCst))
 }
 
+// ratatui::try_init adds a panic hook on every open and leaves raw mode on
+// if setup fails. Repeated sessions need one hook and a rollback on error.
+fn open_terminal() -> io::Result<Terminal<TrackedBackend<CrosstermBackend<Stdout>>>> {
+    static HOOK: Once = Once::new();
+    HOOK.call_once(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            ratatui::restore();
+            previous(info);
+        }));
+    });
+
+    enable_raw_mode()?;
+    execute!(stdout(), EnterAlternateScreen)
+        .and_then(|()| Terminal::new(TrackedBackend::new(CrosstermBackend::new(stdout()))))
+        .map_err(|error| match ratatui::try_restore() {
+            Ok(()) => error,
+            Err(restore) => io::Error::new(error.kind(), format!("{error}; restoring terminal: {restore}")),
+        })
+}
+
+impl DataTypeFunctions for RTerminal {
+    fn size(&self) -> usize {
+        std::mem::size_of_val(self) + self.grids.memsize_delta() as usize
+    }
+}
+
 impl RTerminal {
     fn new(ruby: &Ruby) -> Result<Self, Error> {
         if Closing::under_way() {
             return Err(Error::new(ruby.exception_runtime_error(), Closing::MESSAGE));
         }
-        let terminal = ratatui::try_init()
+        let mut terminal = open_terminal()
             .map_err(|error| Error::new(ruby.exception_runtime_error(), error.to_string()))?;
         Ok(Self {
+            // Ratatui keeps a pair of buffers, also when stdout is redirected.
+            grids: ManuallyTracked::new(2 * grid_bytes(terminal.current_buffer_mut())),
             inner: RefCell::new(TerminalKind::Crossterm(terminal)),
             closed: Cell::new(false),
             closing: Cell::new(false),
@@ -457,6 +528,8 @@ impl RTerminal {
             generation: Arc::new(AtomicU64::new(0)),
             bracketed_paste: Cell::new(false),
             keyboard_enhancement: Cell::new(false),
+            #[cfg(unix)]
+            keyboard_tty: RefCell::new(None),
             mouse: Cell::new(None),
             update_open: Cell::new(false),
             cursor_hidden: Cell::new(false),
@@ -464,9 +537,12 @@ impl RTerminal {
     }
 
     fn test(ruby: &Ruby, width: u16, height: u16) -> Result<Self, Error> {
-        let terminal = Terminal::new(TestBackend::new(width, height))
+        check_grid(ruby, width, height)?;
+        let terminal = Terminal::new(TrackedBackend::new(TestBackend::new(width, height)))
             .map_err(|error| Error::new(ruby.exception_runtime_error(), format!("{error:?}")))?;
         Ok(Self {
+            // The test backend retains the displayed frame in a third buffer.
+            grids: ManuallyTracked::new(3 * grid_bytes(terminal.backend().inner.buffer())),
             inner: RefCell::new(TerminalKind::Test(terminal)),
             closed: Cell::new(false),
             closing: Cell::new(false),
@@ -474,6 +550,8 @@ impl RTerminal {
             generation: Arc::new(AtomicU64::new(0)),
             bracketed_paste: Cell::new(false),
             keyboard_enhancement: Cell::new(false),
+            #[cfg(unix)]
+            keyboard_tty: RefCell::new(None),
             mouse: Cell::new(None),
             update_open: Cell::new(false),
             cursor_hidden: Cell::new(false),
@@ -520,7 +598,7 @@ impl RTerminal {
 
         let outcome = {
             let mut inner = rb_self.access(ruby)?;
-            match &mut *inner {
+            let result = match &mut *inner {
                 // A test terminal has no screen to hold back, so only this one
                 // is marked.
                 TerminalKind::Crossterm(terminal) if synchronized => {
@@ -542,7 +620,9 @@ impl RTerminal {
                 TerminalKind::Test(terminal) => {
                     run_draw(terminal, ruby, &rb_self.generation, &mut block_result)
                 }
-            }
+            };
+            update_charge(&rb_self.grids, inner.storage());
+            result
         };
 
         // A draw that failed may have hidden the cursor before it did.
@@ -570,7 +650,9 @@ impl RTerminal {
             TerminalKind::Crossterm(terminal) => terminal.clear().map_err(|e| format!("{e:?}")),
             TerminalKind::Test(terminal) => terminal.clear().map_err(|e| format!("{e:?}")),
         }
-        .map_err(|message| Error::new(ruby.exception_runtime_error(), message))
+        .map_err(|message| Error::new(ruby.exception_runtime_error(), message))?;
+        update_charge(&rb_self.grids, inner.storage());
+        Ok(())
     }
 
     fn hide_cursor(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
@@ -598,7 +680,7 @@ impl RTerminal {
     fn snapshot<T>(&self, ruby: &Ruby, method: &str, read: impl FnOnce(&ratatui::buffer::Buffer) -> T) -> Result<T, Error> {
         let inner = self.access(ruby)?;
         match &*inner {
-            TerminalKind::Test(terminal) => Ok(read(terminal.backend().buffer())),
+            TerminalKind::Test(terminal) => Ok(read(terminal.backend().inner.buffer())),
             TerminalKind::Crossterm(_) => Err(Error::new(
                 ruby.exception_runtime_error(),
                 format!("Terminal#{method} is only available for test terminals"),
@@ -607,7 +689,7 @@ impl RTerminal {
     }
 
     fn cell(ruby: &Ruby, rb_self: &Self, x: u16, y: u16) -> Result<Option<RCell>, Error> {
-        rb_self.snapshot(ruby, "cell", |buffer| buffer.cell((x, y)).cloned().map(RCell))
+        rb_self.snapshot(ruby, "cell", |buffer| buffer.cell((x, y)).cloned().map(RCell::from))
     }
 
     fn line(ruby: &Ruby, rb_self: &Self, y: u16) -> Result<Option<String>, Error> {
@@ -626,7 +708,7 @@ impl RTerminal {
     }
 
     fn buffer(ruby: &Ruby, rb_self: &Self) -> Result<RBuffer, Error> {
-        rb_self.snapshot(ruby, "buffer", |buffer| RBuffer(RefCell::new(buffer.clone())))
+        rb_self.snapshot(ruby, "buffer", |buffer| RBuffer::from(buffer.clone()))
     }
 
     fn is_crossterm(&self, ruby: &Ruby) -> Result<bool, Error> {
@@ -654,6 +736,10 @@ impl RTerminal {
         if !rb_self.is_crossterm(ruby)? {
             return Ok(false);
         }
+        #[cfg(unix)]
+        if rb_self.keyboard_tty.borrow().is_some() {
+            return Ok(true);
+        }
         if rb_self.keyboard_enhancement.get() {
             // The push of an earlier call may still be waiting to be sent.
             stdout()
@@ -663,6 +749,8 @@ impl RTerminal {
         }
         crate::input_reader::prepare()
             .map_err(|error| Error::new(ruby.exception_runtime_error(), error.to_string()))?;
+        #[cfg(unix)]
+        let redirected = !stdout().is_terminal();
         // The query waits up to 2 s for the terminal, so other threads run meanwhile.
         let answer = loop {
             match without_gvl(supports_keyboard_enhancement) {
@@ -672,20 +760,61 @@ impl RTerminal {
         };
         let supported = match answer {
             Ok(supported) => supported,
-            // crossterm reports a terminal that never answers the query as `Other`, after 2 s.
-            Err(error) if error.kind() == ErrorKind::Other => false,
+            // A silent terminal or a busy input/output queue must not block typing.
+            Err(error) if matches!(error.kind(), ErrorKind::Other | ErrorKind::WouldBlock | ErrorKind::TimedOut) => false,
             Err(error) => return Err(Error::new(ruby.exception_runtime_error(), error.to_string())),
         };
         if supported {
             let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
                 | KeyboardEnhancementFlags::REPORT_EVENT_TYPES;
+            #[cfg(unix)]
+            // Preserve the buffered writer's retry semantics if an application
+            // switched from a tty to recording a regular file during the query.
+            // Never flush a blocking tty or pipe while holding the GVL here.
+            if redirected || !recording_to_file().map_err(|e| Error::new(ruby.exception_runtime_error(), e.to_string()))? {
+                // The GVL was released while probing. Check for a concurrent
+                // close or a second enable before taking ownership of a push.
+                rb_self.is_crossterm(ruby)?;
+                if !rb_self.keyboard_enhancement.get() && rb_self.keyboard_tty.borrow().is_none() {
+                    let mut tty = event::query_output()
+                        .map_err(|e| Error::new(ruby.exception_runtime_error(), e.to_string()))?;
+                    if let Err(error) = write_flags(&mut tty, PushKeyboardEnhancementFlags(flags)) {
+                        if error.kind() == ErrorKind::WouldBlock {
+                            return Ok(false);
+                        }
+                        return Err(Error::new(ruby.exception_runtime_error(), error.to_string()));
+                    }
+                    rb_self.keyboard_tty.replace(Some(tty));
+                }
+                return Ok(true);
+            }
             rb_self.set_mode(ruby, &rb_self.keyboard_enhancement, true, PushKeyboardEnhancementFlags(flags))?;
         }
         Ok(supported)
     }
 
     fn disable_keyboard_enhancement(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
-        rb_self.set_mode(ruby, &rb_self.keyboard_enhancement, false, PopKeyboardEnhancementFlags)
+        if !rb_self.is_crossterm(ruby)? {
+            return Ok(());
+        }
+        rb_self.pop_keyboard().map_err(|e| Error::new(ruby.exception_runtime_error(), e.to_string()))
+    }
+
+    fn pop_keyboard(&self) -> io::Result<()> {
+        #[cfg(unix)]
+        {
+            let mut output = self.keyboard_tty.borrow_mut();
+            if let Some(tty) = output.as_mut() {
+                if recording_to_file()? {
+                    // Don't mask a failed, queued mode change in a recording.
+                    stdout().flush()?;
+                }
+                write_flags(tty, PopKeyboardEnhancementFlags)?;
+                *output = None;
+                return Ok(());
+            }
+        }
+        switch_mode(&self.keyboard_enhancement, false, PopKeyboardEnhancementFlags)
     }
 
     /// A test terminal has no TTY to write to, so the mouse stays off.
@@ -710,7 +839,7 @@ impl RTerminal {
     fn disable_modes(&self) -> io::Result<()> {
         // The mouse first, so that the terminal stops reporting soonest.
         let mouse = switch_mouse(&self.mouse, None);
-        let keyboard = switch_mode(&self.keyboard_enhancement, false, PopKeyboardEnhancementFlags);
+        let keyboard = self.pop_keyboard();
         let paste = switch_mode(&self.bracketed_paste, false, DisableBracketedPaste);
         mouse.and(keyboard).and(paste)
     }
@@ -751,11 +880,20 @@ impl RTerminal {
     /// Turns the modes off and leaves the alternate screen and raw mode.
     /// ratatui's terminal is not touched.
     fn give_back_screen(&self, ruby: Option<&Ruby>) -> Result<Result<(), Error>, String> {
+        struct ClosingFlag<'a>(&'a Cell<bool>);
+        impl Drop for ClosingFlag<'_> {
+            fn drop(&mut self) {
+                self.0.set(false);
+            }
+        }
         let _closing = Closing::begin();
         self.closing.set(true);
+        let _closing_flag = ClosingFlag(&self.closing);
         // An open update ends first: the terminal shows nothing new inside one.
         let update = if self.update_open.get() {
-            execute!(stdout(), EndSynchronizedUpdate)
+            let result = execute!(stdout(), EndSynchronizedUpdate);
+            self.update_open.set(false);
+            result
         } else {
             Ok(())
         };
@@ -769,7 +907,6 @@ impl RTerminal {
             Ok(())
         };
         let screen = ratatui::try_restore();
-        self.closing.set(false);
         update.and(modes).and(reports).and(screen).map_err(|error| error.to_string())?;
         Ok(interrupted)
     }
@@ -805,21 +942,42 @@ impl Drop for RTerminal {
                     let _ = writeln!(io::stderr(), "ratatui-rb: terminal restore failed: {message}");
                 }
             }
-            // ratatui's terminal shows a hidden cursor as it is dropped, closed or
-            // not, and reports a failure with eprintln!. Once the cursor is shown
-            // here, that drop writes nothing.
-            let shown = match self.inner.get_mut() {
-                TerminalKind::Crossterm(terminal) if self.cursor_hidden.get() => terminal.show_cursor().is_ok(),
-                _ => true,
-            };
-            if shown {
-                return;
+            if let TerminalKind::Crossterm(terminal) = self.inner.get_mut() {
+                if self.cursor_hidden.get() {
+                    let _ = terminal.show_cursor();
+                }
             }
         }
-        // Leaked: dropping it would write to a screen that belongs to another
-        // process or is gone.
-        let Ok(dummy) = Terminal::new(TestBackend::new(1, 1));
-        std::mem::forget(std::mem::replace(self.inner.get_mut(), TerminalKind::Test(dummy)));
+        // Ratatui tries to show a hidden cursor again during drop, reporting
+        // failure with eprintln! (which can itself panic after a hangup).
+        // Silence just that write, not destruction of the terminal and grids.
+        if let TerminalKind::Crossterm(terminal) = self.inner.get_mut() {
+            terminal.backend_mut().suppress_cursor_restore = true;
+        }
+    }
+}
+
+// The child can die with flow control suspended, or when no one is reading
+// the PTY. Never change blocking flags on the launcher's shared descriptors.
+#[cfg(unix)]
+fn recover_screen(ruby: &Ruby) -> Result<(), Error> {
+    use std::os::unix::{fs::OpenOptionsExt, io::AsRawFd};
+    let recover = || -> io::Result<()> {
+        let mut tty = std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+            .open("/dev/tty")?;
+        // SAFETY: tty is open and TCOON is a valid POSIX tcflow action.
+        if unsafe { libc::tcflow(tty.as_raw_fd(), libc::TCOON) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // Pop Kitty keyboard enhancement before leaving the alternate screen.
+        tty.write_all(b"\x1b[?2026l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[<u\x1b[0m\x1b[?1049l\x1b[?25h")
+    };
+    match recover() {
+        // No output space: prefer restoring termios and returning child status.
+        Err(error) if error.kind() == ErrorKind::WouldBlock => Ok(()),
+        result => result.map_err(|e| Error::new(ruby.exception_io_error(), e.to_string())),
     }
 }
 
@@ -836,6 +994,8 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     frame.define_method("set_cell_style", method!(RFrame::set_cell_style, 3))?;
 
     let terminal = module.define_class("Terminal", object)?;
+    #[cfg(unix)]
+    terminal.singleton_class()?.define_private_method("recover_screen", function!(recover_screen, 0))?;
     terminal.define_singleton_method("new", function!(RTerminal::new, 0))?;
     terminal.define_singleton_method("test", function!(RTerminal::test, 2))?;
     terminal.define_method("draw", method!(RTerminal::draw, -1))?;
