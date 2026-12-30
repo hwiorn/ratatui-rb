@@ -102,8 +102,9 @@ native gem은 두 `.so` 사이에 Rust 타입을 공유할 수 없다. 따라서
 | 1 | `ratatui-rb` 0.6.0: seam 추가 (`Frame#set_cell`, `Frame#set_string`, `Frame#content`) | 완료 | `19b2829` |
 | 2 | `gems/ratatui-spinner` — seam 검증용 최소 gem | 완료 | `2f1a34f` |
 | 3 | `gems/ratatui-textarea` | 완료 | `5110b10` |
-| 4 | `gems/ratatui-tui-widgets` (Card/Popup/Equalizer/BoxChar/BigText) | 완료 | `2a7e296`, `b4eec0b` |
+| 4 | `gems/ratatui-tui-widgets` (Card/Popup/Equalizer/BoxChar/BigText) | 완료 | `2a7e296`, `b4eec0b`, `21694d9` |
 | 5 | `gems/ratatui-interact` (focus/mouse 계층) | 완료 | `85d8fbb` |
+| - | 리뷰 지적 수정 (seam 별칭, 경계, 선택, 너비, 동일성) | 완료 | `597c320`, `9ddf78c`, `8a75b44` |
 | 6 | `gems/ratatui-tachyonfx` (native) | 설계 완료, 구현 보류 | - |
 | 7 | `gems/ratatui-image` (native) | 설계 완료, 구현 보류 | - |
 
@@ -123,9 +124,9 @@ native gem은 두 `.so` 사이에 Rust 타입을 공유할 수 없다. 따라서
 
 seam은 `spec/extension_seam_spec.rb`가 쓰기와 읽기를 검증한다. 각 확장 gem은 자체 스펙에서 프레임에 그려진 기호를 확인한다.
 
-- `gems/ratatui-spinner`: 6 examples
-- `gems/ratatui-textarea`: 32 examples
-- `gems/ratatui-tui-widgets`: 28 examples
-- `gems/ratatui-interact`: 28 examples
+- `gems/ratatui-spinner`: 9 examples
+- `gems/ratatui-textarea`: 43 examples
+- `gems/ratatui-tui-widgets`: 42 examples
+- `gems/ratatui-interact`: 32 examples
 
 크기 측정은 `/workspaces/vtermrs-build/probes`의 cargo 프로브로 반복한다. 프로브 수치는 참고치이며 gem의 최종 크기 근거로 쓰지 않는다.
