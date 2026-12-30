@@ -41,3 +41,34 @@ jobs:
       - if: runner.os == 'Linux'
         run: ruby script/check_crossterm.rb
       - run: gem build ratatui-rb.gemspec --strict
+
+  # The extension gems in gems/ are pure Ruby. They draw with the frame seam
+  # of the core, so the core extension has to be built before they run.
+  extension-gems:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      LC_ALL: C.utf8
+      LANG: C.utf8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: rustup default stable
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.1'
+          bundler-cache: true
+      - run: bundle install
+      - run: bundle exec rake compile
+      - name: Test the extension gems
+        run: |
+          for gem_dir in gems/ratatui-*; do
+            echo "== ${gem_dir}"
+            cd "${gem_dir}"
+            bundle install
+            bundle exec rspec -I ../../lib -I spec
+            bundle exec rbs -I ../../sig -I sig validate
+            gem build "$(basename "${gem_dir}").gemspec" --strict
+            cd -
+          done
