@@ -362,6 +362,164 @@
           }
         }
       ]
+    },
+    {
+      "id": "REQ-EXT-6",
+      "title": "The pure Ruby extension gems install and run without a Rust toolchain",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/requirements/extension-gems-design.md#분류",
+      "observation": {
+        "given": "an application installs one of the pure Ruby extension gems",
+        "when": "it installs the gem and runs the extension",
+        "then": "no Rust toolchain is needed and the extension draws into a frame or a buffer through the public core API"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "gems/ratatui-spinner/spec, gems/ratatui-textarea/spec, gems/ratatui-tui-widgets/spec, gems/ratatui-interact/spec",
+            "cases": [
+              "the spinner draws its frame into a frame and the symbols come back",
+              "the textarea renders its text and its cursor into a buffer",
+              "the card, the popup and the equalizer draw into a buffer",
+              "the focus manager moves the focus and the mouse router sends the events"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "gems/ratatui-interact/spec/focus_manager_spec.rb",
+            "cases": [
+              "removing the focused component keeps the focus on the same index",
+              "a press captures the mouse until the release"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The gems depend on the published ratatui-rb and on nothing else at run time."
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "test",
+            "ref": "gems/ratatui-tui-widgets/spec/popup_spec.rb",
+            "cases": [
+              "the popup draws only inside the area it was given"
+            ]
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "test",
+            "ref": "gems/ratatui-spinner/spec, gems/ratatui-textarea/spec, gems/ratatui-tui-widgets/spec, gems/ratatui-interact/spec",
+            "cases": [
+              "the packaged gem holds no native binary, so it adds no bytes to the core extension"
+            ]
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The result is the drawn cells; the extensions keep no log."
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "gems/ratatui-spinner/spec, gems/ratatui-textarea/spec, gems/ratatui-tui-widgets/spec, gems/ratatui-interact/spec",
+            "reason": "e2e",
+            "depth": "the built core extension driving the test terminal"
+          }
+        }
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "REQ-EXT-7",
+      "title": "A native extension gem exchanges values with the core without sharing Rust types",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/requirements/extension-gems-design.md#native-확장-브리지-tachyonfx-ratatui-image",
+      "observation": {
+        "given": "a native extension gem talks to the core binding",
+        "when": "it passes a value across the boundary between the two shared objects",
+        "then": "only basic types and JSON serializable values cross, and no Rust type pointer is handed to Ruby as an object"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "gems/ratatui-tachyonfx/spec/bridge_spec.rb",
+            "cases": [
+              "a value that is not JSON serializable is refused with a type error",
+              "a value that is JSON serializable crosses the boundary unchanged"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The bridge carries values, not state machines."
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "test",
+            "ref": "gems/ratatui-tachyonfx/spec/bridge_spec.rb",
+            "cases": [
+              "the bridge works without the core extension loaded, because it holds no pointer into it"
+            ]
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "test",
+            "ref": "gems/ratatui-tachyonfx/spec/bridge_spec.rb",
+            "cases": [
+              "the result of the native gem comes back as a String, an Array or a Hash"
+            ]
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The size of the native gem is measured with the probes, not with a requirement."
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The result is the returned value; the bridge keeps no log."
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "gems/ratatui-tachyonfx/spec/bridge_spec.rb",
+            "reason": "e2e",
+            "depth": "the built native gem and the built core extension"
+          }
+        }
+      ],
+      "status": "planned"
     }
   ],
   "approvals": [
@@ -372,7 +530,16 @@
         "REQ-EXT-2",
         "REQ-EXT-3",
         "REQ-EXT-4",
-        "REQ-EXT-5"
+        "REQ-EXT-5",
+        "REQ-EXT-6",
+        "REQ-EXT-7"
+      ]
+    },
+    {
+      "approval": "SPECCHG-20261231-EXTENSION-GEMS-ROUND-2",
+      "ids": [
+        "REQ-EXT-6",
+        "REQ-EXT-7"
       ]
     }
   ]

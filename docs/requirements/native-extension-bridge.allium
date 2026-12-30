@@ -1,0 +1,12 @@
+# native 확장 gem 브리지 요구사항
+# 원장: docs/requirements/extension-gems.ledger.json (REQ-EXT-7)
+# 설계: docs/requirements/extension-gems-design.md#native-확장-브리지-tachyonfx-ratatui-image
+
+# REQ-EXT-7
+default native-extension-bridge: native 확장 gem이 자기 `.so`와 core `.so` 사이에서 값을 주고받을 때 → Rust 타입 포인터를 Ruby 객체로 넘기지 않고 기본 타입과 JSON 직렬화 가능한 값만 넘기며, 두 `.so`가 서로 다른 `ratatui-core` 타입을 같은 포인터로 해석하는 일이 없다
+
+# REQ-EXT-7 (입력)
+default native-extension-input: native 확장 gem이 입력을 받을 때 → `Integer`, `Float`, `String`, `Array`, `Hash`와 JSON 직렬화 가능한 값만 받고, 다른 타입은 타입 오류로 거절한다
+
+# REQ-EXT-7 (출력)
+default native-extension-output: native 확장 gem이 결과를 돌려줄 때 → `String`(예: kitty/sixel 바이트), `Array`, `Hash` 형태의 값으로 돌려주며, Ruby 객체를 가리키는 포인터는 노출하지 않는다
