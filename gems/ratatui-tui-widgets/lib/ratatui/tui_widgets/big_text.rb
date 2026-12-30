@@ -103,8 +103,10 @@ module Ratatui
           line.each_char.with_index do |char, column|
             x = area.x + offset + column * width
             next if x >= area.x + area.width
+            # A letter that starts before the area is cut at its left side.
+            next if x + width <= area.x
 
-            render_char(target, char, x, y, width, height, step_x, step_y)
+            render_char(target, char, x, y, width, height, step_x, step_y, area)
           end
         end
         self
@@ -113,24 +115,29 @@ module Ratatui
       private
 
       def alignment_offset(area_width, letter_width, letters)
-        case alignment
-        when :center then (area_width / 2) - (letters * letter_width) / 2
-        when :right then area_width - (letters * letter_width)
-        else 0
-        end
+        offset = case alignment
+                 when :center then (area_width / 2) - (letters * letter_width) / 2
+                 when :right then area_width - (letters * letter_width)
+                 else 0
+                 end
+        # The text never starts before the area.
+        [offset, 0].max
       end
 
-      def render_char(target, char, x, y, width, height, step_x, step_y)
+      def render_char(target, char, x, y, width, height, step_x, step_y, area)
         glyph = BigTextFonts.glyph(char)
         return if glyph.nil?
 
         (0...glyph.length).step(step_y).each_with_index do |row, row_index|
           cell_y = y + row_index
           break if cell_y >= y + height
+          next if cell_y < area.y || cell_y >= area.y + area.height
 
           (0...8).step(step_x).each_with_index do |col, column_index|
             cell_x = x + column_index
             next if cell_x >= x + width
+            # The glyph is cut at the sides of the area.
+            next if cell_x < area.x || cell_x >= area.x + area.width
 
             symbol = symbol_for_position(glyph, row, col)
             cell = Ratatui::Cell.new(symbol)

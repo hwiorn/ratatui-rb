@@ -31,6 +31,21 @@ RSpec.describe "Ratatui::Frame seam edges" do
       .to raise_error(ArgumentError)
   end
 
+  it "raises an argument error for a coordinate that does not fit in a number" do
+    expect { drawing { |frame| frame.set_cell(2**100, 0, Ratatui::Cell.new("x")) } }
+      .to raise_error(ArgumentError)
+  end
+
+  it "raises an argument error for a string coordinate that does not fit in a number" do
+    expect { drawing { |frame| frame.set_string(2**100, 0, "x") } }
+      .to raise_error(ArgumentError)
+  end
+
+  it "raises a type error for a coordinate that is not a number" do
+    expect { drawing { |frame| frame.set_cell("0", 0, Ratatui::Cell.new("x")) } }
+      .to raise_error(TypeError)
+  end
+
   it "raises when the text is not a string" do
     expect { drawing { |frame| frame.set_string(0, 0, 42) } }
       .to raise_error(TypeError)
@@ -61,7 +76,10 @@ RSpec.describe "Ratatui::Frame seam edges" do
   end
 
   it "clears the cell after a wide character" do
-    drawing { |frame| frame.set_string(0, 0, "가") }
+    drawing do |frame|
+      frame.set_cell(1, 0, Ratatui::Cell.new("x"))
+      frame.set_string(0, 0, "가")
+    end
     expect(terminal.cell(0, 0).symbol).to eq("가")
     expect(terminal.cell(1, 0).symbol).to eq(" ")
   end

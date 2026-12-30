@@ -47,3 +47,13 @@ RSpec.describe Ratatui::Interact::Router do
     expect(router.handle({ type: :resize, width: 80, height: 24 })).to be(false)
   end
 end
+
+# The review of the extension gems found that the router needs its own parts.
+RSpec.describe "Ratatui::Interact::Router loading" do
+  it "can be required on its own" do
+    script = "require \"ratatui/interact/router\"; " \
+             "print Ratatui::Interact::Router.new.focus.class"
+    output = `ruby -I ../../lib -e '#{script}' 2>&1`
+    expect(output).to include("FocusManager")
+  end
+end

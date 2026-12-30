@@ -183,9 +183,13 @@ impl RFrame {
 
     fn cell(ruby: &Ruby, rb_self: &Self, x: i64, y: i64) -> Result<Option<RCell>, Error> {
         let ptr = rb_self.frame_ptr(ruby)?;
-        // SAFETY: see `area`.
-        let frame = unsafe { &mut *ptr };
-        let cell = position(x, y).and_then(|at| frame.buffer_mut().cell(at).cloned());
+        let cell = {
+            // SAFETY: see `area`.
+            let frame = unsafe { &mut *ptr };
+            position(x, y).and_then(|at| frame.buffer_mut().cell(at).cloned())
+        };
+        // The cell becomes a Ruby object after the frame is released. A
+        // finalizer that runs while it is built may write to the frame.
         Ok(cell.map(RCell::from))
     }
 
@@ -216,10 +220,18 @@ impl RFrame {
         Ok(())
     }
 
-    fn set_cell(ruby: &Ruby, rb_self: &Self, x: i64, y: i64, value: Value) -> Result<(), Error> {
+    fn set_cell(
+        ruby: &Ruby,
+        rb_self: &Self,
+        x: Value,
+        y: Value,
+        value: Value,
+    ) -> Result<(), Error> {
         let cell = <&RCell>::try_convert(value).map_err(|_| {
             Error::new(ruby.exception_type_error(), "expected a Ratatui::Cell")
         })?;
+        let x = coordinate(&x, ruby)?;
+        let y = coordinate(&y, ruby)?;
         let ptr = rb_self.frame_ptr(ruby)?;
         // SAFETY: see `area`.
         let frame = unsafe { &mut *ptr };
@@ -236,10 +248,15 @@ impl RFrame {
 
     fn set_string(ruby: &Ruby, rb_self: &Self, args: &[Value]) -> Result<(), Error> {
         let (x, y, text, style) = match args {
-            [x, y, text] => (i64::try_convert(*x)?, i64::try_convert(*y)?, *text, Style::default()),
+            [x, y, text] => (
+                coordinate(x, ruby)?,
+                coordinate(y, ruby)?,
+                *text,
+                Style::default(),
+            ),
             [x, y, text, style] => (
-                i64::try_convert(*x)?,
-                i64::try_convert(*y)?,
+                coordinate(x, ruby)?,
+                coordinate(y, ruby)?,
                 *text,
                 style_from_value(ruby, *style)?,
             ),
@@ -267,12 +284,29 @@ impl RFrame {
 
     fn content(ruby: &Ruby, rb_self: &Self) -> Result<magnus::RArray, Error> {
         let ptr = rb_self.frame_ptr(ruby)?;
-        // SAFETY: see `area`.
-        let frame = unsafe { &mut *ptr };
-        Ok(ruby.ary_from_iter(
-            frame.buffer_mut().content().iter().cloned().map(RCell::from),
-        ))
+        let cells = {
+            // SAFETY: see `area`.
+            let frame = unsafe { &mut *ptr };
+            frame.buffer_mut().content().to_vec()
+        };
+        // The cells become Ruby objects after the frame is released. A
+        // finalizer that runs while the array is built may write to the
+        // frame, and a live borrow of the frame would alias that write.
+        Ok(ruby.ary_from_iter(cells.iter().cloned().map(RCell::from)))
     }
+}
+
+/// The coordinate of a cell. A number that does not fit in i64 is outside of
+/// the area, so it gets the same argument error as a coordinate that is too
+/// large.
+fn coordinate(value: &Value, ruby: &Ruby) -> Result<i64, Error> {
+    let Some(integer) = magnus::Integer::from_value(*value) else {
+        return Err(Error::new(
+            ruby.exception_type_error(),
+            "expected an Integer coordinate",
+        ));
+    };
+    Ok(integer.to_i64().unwrap_or(i64::MAX))
 }
 
 /// (x, y) as a buffer position, or None for coordinates no buffer can have.

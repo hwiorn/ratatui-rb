@@ -54,3 +54,35 @@ RSpec.describe Ratatui::Widgets::Popup do
     expect(buffer.cell(0, 0).symbol).to eq("╭")
   end
 end
+
+# The review of the extension gems found the edges of the popup.
+RSpec.describe "Ratatui::Widgets::Popup edges" do
+  it "draws nothing into an area of one cell" do
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 1, 3))
+    Ratatui::Widgets::Popup.new("hi").render(buffer, Ratatui::Rect.new(0, 0, 1, 3))
+    expect(buffer.cell(0, 0).symbol).to eq(" ")
+  end
+
+  it "keeps the text inside the border" do
+    area = Ratatui::Rect.new(0, 0, 6, 3)
+    buffer = Ratatui::Buffer.empty(area)
+    Ratatui::Widgets::Popup.new("hello there").render(buffer, area)
+    # The popup is six cells wide, so only four cells of the text are drawn.
+    expect(buffer.cell(1, 1).symbol).to eq("h")
+    expect(buffer.cell(4, 1).symbol).to eq("l")
+    expect(buffer.cell(5, 1).symbol).to eq("│")
+    expect(buffer.cell(6, 1)).to be_nil
+  end
+
+  it "keeps the title inside the border" do
+    area = Ratatui::Rect.new(0, 0, 6, 3)
+    buffer = Ratatui::Buffer.empty(area)
+    popup = Ratatui::Widgets::Popup.new("hi")
+    popup.title = "long title"
+    popup.render(buffer, area)
+    # The popup is four cells wide, so the title has two cells.
+    expect(buffer.cell(2, 0).symbol).to eq("l")
+    expect(buffer.cell(3, 0).symbol).to eq("o")
+    expect(buffer.cell(4, 0).symbol).to eq("╮")
+  end
+end

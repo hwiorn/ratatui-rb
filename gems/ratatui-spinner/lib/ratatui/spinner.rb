@@ -21,7 +21,7 @@ module Ratatui
       dots: %w[⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏],
       line: %w[| / - \\],
       bounce: %w[⠁ ⠂ ⠄ ⠂]
-    }.freeze
+    }.transform_values(&:freeze).freeze
 
     # The style of the drawn cell, or nil for the terminal default.
     attr_reader :style
@@ -40,11 +40,6 @@ module Ratatui
       self.class.frames(name)
     end
 
-    # The frame sequence of this spinner.
-    def frames
-      self.class.frames(name)
-    end
-
     # The frame sequence of a style name.
     def self.frames(name)
       FRAMES.fetch(name) do
@@ -52,9 +47,16 @@ module Ratatui
       end
     end
 
+    # The frame sequence of this spinner. The array is a copy, so the caller
+    # cannot change the frames of every spinner.
+    def frames
+      self.class.frames(name).dup
+    end
+
     # The symbol of the current frame.
     def symbol
-      frames[tick % frames.length]
+      sequence = self.class.frames(name)
+      sequence[tick % sequence.length]
     end
 
     # Advances the animation by one frame and returns the spinner.
@@ -68,6 +70,9 @@ module Ratatui
     # The target takes a cell at an absolute position, so both a frame and a
     # buffer work.
     def render(target, area)
+      # An area without a cell has nothing to draw in.
+      return self if area.width <= 0 || area.height <= 0
+
       cell = Ratatui::Cell.new(symbol)
       cell = cell.set_style(style) if style
       target.set_cell(area.x, area.y, cell)

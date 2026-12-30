@@ -38,3 +38,13 @@ RSpec.describe Ratatui::Widgets::Card do
       .to raise_error(ArgumentError)
   end
 end
+
+# The review of the extension gems found the edges of the card.
+RSpec.describe "Ratatui::Widgets::Card edges" do
+  it "keeps the card inside a narrow area" do
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 6, 9))
+    Ratatui::Widgets::Card.new(rank: :ace, suit: :spades).render(buffer, Ratatui::Rect.new(0, 0, 6, 9))
+    expect(buffer.cell(5, 0).symbol).to eq("─")
+    expect(buffer.cell(6, 0)).to be_nil
+  end
+end

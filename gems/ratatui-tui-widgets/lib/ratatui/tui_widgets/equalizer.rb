@@ -32,6 +32,9 @@ module Ratatui
       def render(target, area)
         bands.each_with_index do |band, index|
           x = area.x + index * BAND_WIDTH
+          # A band that starts past the area is not drawn.
+          next if x >= area.x + area.width
+
           render_band(target, band, x, area)
         end
         self

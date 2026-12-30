@@ -37,3 +37,13 @@ RSpec.describe Ratatui::Widgets::Equalizer do
     expect(buffer.cell(0, 4)).to be_nil
   end
 end
+
+# The review of the extension gems found the edges of the equalizer.
+RSpec.describe "Ratatui::Widgets::Equalizer edges" do
+  it "keeps the bands inside the area" do
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 4, 4))
+    Ratatui::Widgets::Equalizer.new(bands: [1.0, 1.0, 1.0]).render(buffer, Ratatui::Rect.new(0, 0, 4, 4))
+    expect(buffer.cell(2, 3).symbol).to eq("▌")
+    expect(buffer.cell(4, 3)).to be_nil
+  end
+end

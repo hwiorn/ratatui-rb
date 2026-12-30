@@ -9,6 +9,7 @@ module Ratatui
     def word_wrap: () -> bool
     def word_wrap=: (bool value) -> bool
     def line_numbers: () -> bool
+    def scroll: () -> Integer
     def line_numbers=: (bool value) -> bool
     def text: () -> String
     def insert_str: (String string) -> self

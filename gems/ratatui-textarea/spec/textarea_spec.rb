@@ -252,3 +252,50 @@ RSpec.describe Ratatui::TextArea do
     end
   end
 end
+
+# The review of the extension gems found the edges of the text area.
+RSpec.describe "Ratatui::TextArea edges" do
+  it "takes a whole paste back with one undo" do
+    area = Ratatui::TextArea.new
+    area.insert_str("abc")
+    expect(area.text).to eq("abc")
+    area.undo
+    expect(area.text).to eq("")
+  end
+
+  it "takes a paste of many lines back with one undo" do
+    area = Ratatui::TextArea.new
+    area.insert_str("a\nb\nc")
+    area.undo
+    expect(area.lines).to eq([""])
+  end
+
+  it "deletes a word of one character" do
+    area = Ratatui::TextArea.new(["x"])
+    area.delete_next_word
+    expect(area.lines).to eq([""])
+  end
+
+  it "draws the text before a word that is too long" do
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 4, 3))
+    text = Ratatui::TextArea.new(["a abcdef"])
+    text.word_wrap = true
+    text.render(buffer, Ratatui::Rect.new(0, 0, 4, 3))
+    expect(buffer.cell(0, 0).symbol).to eq("a")
+    expect(buffer.cell(1, 0).symbol).to eq(" ")
+    expect(buffer.cell(0, 1).symbol).to eq("a")
+    expect(buffer.cell(0, 2).symbol).to eq("e")
+  end
+
+  it "keeps the cursor inside the area" do
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 10, 2))
+    text = Ratatui::TextArea.new(%w[one two three])
+    text.move_cursor(:end)
+    text.render(buffer, Ratatui::Rect.new(0, 0, 10, 2))
+    row, column = text.cursor
+    drawn = row - text.scroll
+    expect(drawn).to be >= 0
+    expect(drawn).to be < 2
+    expect(buffer.cell(0, drawn).symbol).not_to eq(" ")
+  end
+end

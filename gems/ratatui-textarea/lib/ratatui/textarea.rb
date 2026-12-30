@@ -57,6 +57,11 @@ module Ratatui
     end
 
     # Whether the line numbers are drawn in a gutter.
+    # The first row that is drawn. It follows the cursor.
+    def scroll
+      @scroll
+    end
+
     def line_numbers
       @line_numbers
     end
@@ -71,15 +76,17 @@ module Ratatui
     end
 
     # Inserts text at the cursor. A newline starts a new line.
+    #
+    # The whole text is one edit, so one undo takes the whole text back.
     def insert_str(string)
       return self if string.nil? || string.empty?
 
       edit do
         string.each_char do |character|
           if character == "\n"
-            insert_newline
+            insert_newline!
           else
-            insert_char(character)
+            insert_char!(character)
           end
         end
       end
@@ -88,26 +95,13 @@ module Ratatui
 
     # Inserts one character at the cursor.
     def insert_char(character)
-      edit do
-        characters = @lines[@row].chars
-        characters.insert(@col, character)
-        @lines[@row] = characters.join
-        @col += 1
-      end
+      edit { insert_char!(character) }
       self
     end
 
     # Starts a new line at the cursor.
     def insert_newline
-      edit do
-        characters = @lines[@row].chars
-        head = characters[0...@col].join
-        tail = characters[@col..].to_a.join
-        @lines[@row] = head
-        @lines.insert(@row + 1, tail)
-        @row += 1
-        @col = 0
-      end
+      edit { insert_newline! }
       self
     end
 
@@ -183,7 +177,7 @@ module Ratatui
     # Deletes the word at the cursor.
     def delete_next_word
       finish = word_end_forward(@lines[@row], @col)
-      return self if finish.nil? || finish == @col
+      return self if finish.nil?
 
       edit do
         characters = @lines[@row].chars
@@ -325,7 +319,7 @@ module Ratatui
     # buffer work.
     def render(target, area)
       rows = visual_rows(area)
-      scroll_to_cursor(rows)
+      scroll_to_cursor(rows, area.height)
       rows.each_with_index do |row, index|
         y = area.y + index - @scroll
         next if y < area.y || y >= area.y + area.height
@@ -426,6 +420,25 @@ module Ratatui
       yield
     end
 
+    # Inserts one character without a history entry of its own.
+    def insert_char!(character)
+      characters = @lines[@row].chars
+      characters.insert(@col, character)
+      @lines[@row] = characters.join
+      @col += 1
+    end
+
+    # Starts a new line without a history entry of its own.
+    def insert_newline!
+      characters = @lines[@row].chars
+      head = characters[0...@col].join
+      tail = characters[@col..].to_a.join
+      @lines[@row] = head
+      @lines.insert(@row + 1, tail)
+      @row += 1
+      @col = 0
+    end
+
     def snapshot
       { lines: @lines.dup, row: @row, col: @col, anchor: @anchor }
     end
@@ -485,6 +498,11 @@ module Ratatui
       segments.each do |segment|
         segment_start, segment_length = segment
         if segment_length > width
+          # The text before the word is drawn first, so nothing is lost.
+          if segment_start > start
+            pieces << { text: characters[start...segment_start].join, start: start, end: segment_start }
+          end
+
           # The word does not fit on a line of its own, so it is split.
           taken = 0
           while taken < segment_length
@@ -530,11 +548,10 @@ module Ratatui
       index || 0
     end
 
-    def scroll_to_cursor(rows)
+    def scroll_to_cursor(rows, height)
       index = cursor_row_index(rows)
-      height = rows.length
       @scroll = index if index < @scroll
-      @scroll = index - height + 1 if height.positive? && index >= @scroll + height && index >= height
+      @scroll = index - height + 1 if height.positive? && index >= @scroll + height
       @scroll = 0 if @scroll.negative?
       @scroll
     end

@@ -44,3 +44,29 @@ RSpec.describe Ratatui::Spinner do
     expect { described_class.new(name: :unknown) }.to raise_error(ArgumentError)
   end
 end
+
+# The review of the extension gems found the edges of the spinner.
+RSpec.describe "Ratatui::Spinner edges" do
+  let(:area) { Ratatui::Rect.new(0, 0, 2, 2) }
+
+  it "draws nothing into an area without a width" do
+    buffer = Ratatui::Buffer.empty(area)
+    buffer.set_cell(0, 0, Ratatui::Cell.new("x"))
+    described_class = Ratatui::Spinner.new
+    described_class.render(buffer, Ratatui::Rect.new(0, 0, 0, 1))
+    expect(buffer.cell(0, 0).symbol).to eq("x")
+  end
+
+  it "draws nothing into an area without a height" do
+    buffer = Ratatui::Buffer.empty(area)
+    buffer.set_cell(1, 1, Ratatui::Cell.new("x"))
+    Ratatui::Spinner.new.render(buffer, Ratatui::Rect.new(1, 1, 1, 0))
+    expect(buffer.cell(1, 1).symbol).to eq("x")
+  end
+
+  it "does not let the caller change the frames of every spinner" do
+    spinner = Ratatui::Spinner.new
+    spinner.frames.clear
+    expect(Ratatui::Spinner.new.symbol).to eq("⠋")
+  end
+end

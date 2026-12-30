@@ -70,3 +70,21 @@ RSpec.describe Ratatui::Widgets::BigText do
       .to raise_error(ArgumentError)
   end
 end
+
+# The review of the extension gems found the edges of the big text.
+RSpec.describe "Ratatui::Widgets::BigText edges" do
+  it "keeps the letters inside the area" do
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 4, 8))
+    Ratatui::Widgets::BigText.new("A").render(buffer, Ratatui::Rect.new(0, 0, 4, 8))
+    # The first row of the glyph sets the third and the fourth pixel.
+    expect(buffer.cell(2, 0).symbol).to eq("█")
+    expect(buffer.cell(3, 0).symbol).to eq("█")
+    expect(buffer.cell(4, 0)).to be_nil
+  end
+
+  it "keeps the text inside the area when it is centered" do
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 4, 8))
+    Ratatui::Widgets::BigText.new("AB", alignment: :center).render(buffer, Ratatui::Rect.new(0, 0, 4, 8))
+    expect(buffer.cell(0, 0).symbol).to eq(" ")
+  end
+end

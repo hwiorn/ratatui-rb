@@ -199,7 +199,8 @@ module Ratatui
           y = area.y + index
           break if y >= area.y + area.height
 
-          target.set_string(area.x, y, line, style)
+          # The card is cut at the width of the area.
+          target.set_string(area.x, y, line.chars.first(area.width).join, style)
         end
         self
       end

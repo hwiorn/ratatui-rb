@@ -70,6 +70,9 @@ module Ratatui
 
       def draw_border(target, rect)
         style = @border_style || @style || Ratatui::Style.new
+        # An area that is too small for a border has no border.
+        return if rect.width < 2 || rect.height < 2
+
         top = TOP_LEFT + HORIZONTAL * (rect.width - 2) + TOP_RIGHT
         bottom = BOTTOM_LEFT + HORIZONTAL * (rect.width - 2) + BOTTOM_RIGHT
         target.set_string(rect.x, rect.y, top, style)
@@ -82,16 +85,22 @@ module Ratatui
         end
         return if @title.nil? || @title.empty?
 
-        target.set_string(rect.x + 1, rect.y, @title.to_s, style)
+        title = @title.to_s.chars.first(rect.width - 2).join
+        target.set_string(rect.x + 1, rect.y, title, style)
       end
 
       def draw_body(target, rect)
         style = @style || Ratatui::Style.new
+        inner_width = rect.width - 2
+        inner_height = rect.height - 2
+        return if inner_width <= 0 || inner_height <= 0
+
         lines.each_with_index do |line, index|
           y = rect.y + 1 + index
           break if y >= rect.y + rect.height - 1
 
-          target.set_string(rect.x + 1, y, line, style)
+          # The text is cut at the border of the popup.
+          target.set_string(rect.x + 1, y, line.chars.first(inner_width).join, style)
         end
       end
     end
