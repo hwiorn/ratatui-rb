@@ -1,0 +1,653 @@
+# frozen_string_literal: true
+
+require "ratatui"
+require "ratatui/textarea/version"
+
+module Ratatui
+  # A text area is a multi line text editor.
+  #
+  # The model owns the text, the cursor and the selection; the application
+  # decides when the text changes and when it is drawn. The editor draws into
+  # anything that takes a cell, so it draws into a frame during a draw block
+  # and into a buffer in a test with the same code.
+  #
+  #   editor = Ratatui::TextArea.new(["hello"])
+  #   terminal.draw { |frame| editor.render(frame, frame.area) }
+  class TextArea
+    def initialize(lines = [], word_wrap: false, line_numbers: false)
+      @lines = Array(lines).map { |line| line.to_s }
+      @lines = [""] if @lines.empty?
+      @row = 0
+      @col = 0
+      @anchor = nil
+      @history = []
+      @redo = []
+      @word_wrap = word_wrap
+      @line_numbers = line_numbers
+      @cursor_line_style = nil
+      @selection_style = nil
+      @style = nil
+      @scroll = 0
+    end
+
+    # The lines of the text.
+    attr_reader :lines
+
+    # The cursor position as a row and a column.
+    def cursor
+      [@row, @col]
+    end
+
+    # The style of the drawn text.
+    attr_accessor :style
+
+    # The style of the line the cursor is on.
+    attr_accessor :cursor_line_style
+
+    # The style of the selected text.
+    attr_accessor :selection_style
+
+    # Whether a long line wraps at a word boundary.
+    def word_wrap
+      @word_wrap
+    end
+
+    def word_wrap=(value)
+      @word_wrap = value ? true : false
+    end
+
+    # Whether the line numbers are drawn in a gutter.
+    def line_numbers
+      @line_numbers
+    end
+
+    def line_numbers=(value)
+      @line_numbers = value ? true : false
+    end
+
+    # The whole text, lines joined by a newline.
+    def text
+      @lines.join("\n")
+    end
+
+    # Inserts text at the cursor. A newline starts a new line.
+    def insert_str(string)
+      return self if string.nil? || string.empty?
+
+      edit do
+        string.each_char do |character|
+          if character == "\n"
+            insert_newline
+          else
+            insert_char(character)
+          end
+        end
+      end
+      self
+    end
+
+    # Inserts one character at the cursor.
+    def insert_char(character)
+      edit do
+        characters = @lines[@row].chars
+        characters.insert(@col, character)
+        @lines[@row] = characters.join
+        @col += 1
+      end
+      self
+    end
+
+    # Starts a new line at the cursor.
+    def insert_newline
+      edit do
+        characters = @lines[@row].chars
+        head = characters[0...@col].join
+        tail = characters[@col..].to_a.join
+        @lines[@row] = head
+        @lines.insert(@row + 1, tail)
+        @row += 1
+        @col = 0
+      end
+      self
+    end
+
+    # Deletes the character before the cursor, joining the previous line when
+    # the cursor is at the head of a line.
+    def delete_char
+      edit do
+        if @col.positive?
+          characters = @lines[@row].chars
+          characters.delete_at(@col - 1)
+          @lines[@row] = characters.join
+          @col -= 1
+        elsif @row.positive?
+          previous = @lines[@row - 1]
+          @col = previous.chars.length
+          @lines[@row - 1] = previous + @lines[@row]
+          @lines.delete_at(@row)
+          @row -= 1
+        end
+      end
+      self
+    end
+
+    # Deletes the character at the cursor, joining the next line when the
+    # cursor is at the end of a line.
+    def delete_next_char
+      edit do
+        line = @lines[@row]
+        if @col < line.chars.length
+          characters = line.chars
+          characters.delete_at(@col)
+          @lines[@row] = characters.join
+        elsif @row < @lines.length - 1
+          @lines[@row] = line + @lines[@row + 1]
+          @lines.delete_at(@row + 1)
+        end
+      end
+      self
+    end
+
+    # Deletes the text from the head of the line to the cursor.
+    def delete_line_by_head
+      edit do
+        characters = @lines[@row].chars
+        @lines[@row] = characters[@col..].to_a.join
+        @col = 0
+      end
+      self
+    end
+
+    # Deletes the text from the cursor to the end of the line.
+    def delete_line_by_end
+      edit do
+        characters = @lines[@row].chars
+        @lines[@row] = characters[0...@col].join
+      end
+      self
+    end
+
+    # Deletes the word before the cursor.
+    def delete_word
+      start = word_start_backward(@lines[@row], @col)
+      return self if start.nil? || start == @col
+
+      edit do
+        characters = @lines[@row].chars
+        @lines[@row] = (characters[0...start] + characters[@col..].to_a).join
+        @col = start
+      end
+      self
+    end
+
+    # Deletes the word at the cursor.
+    def delete_next_word
+      finish = word_end_forward(@lines[@row], @col)
+      return self if finish.nil? || finish == @col
+
+      edit do
+        characters = @lines[@row].chars
+        @lines[@row] = (characters[0...@col] + characters[(finish + 1)..].to_a).join
+      end
+      self
+    end
+
+    # Removes the whole text.
+    def clear
+      edit do
+        @lines = [""]
+        @row = 0
+        @col = 0
+        @anchor = nil
+      end
+      self
+    end
+
+    # Moves the cursor. The moves are :forward, :back, :up, :down, :head,
+    # :end, :doc_start, :doc_end, :word_forward and :word_back.
+    def move_cursor(move)
+      case move
+      when :forward
+        if @col < @lines[@row].chars.length
+          @col += 1
+        elsif @row < @lines.length - 1
+          @row += 1
+          @col = 0
+        end
+      when :back
+        if @col.positive?
+          @col -= 1
+        elsif @row.positive?
+          @row -= 1
+          @col = @lines[@row].chars.length
+        end
+      when :up
+        if @row.positive?
+          @row -= 1
+          @col = [@col, @lines[@row].chars.length].min
+        end
+      when :down
+        if @row < @lines.length - 1
+          @row += 1
+          @col = [@col, @lines[@row].chars.length].min
+        end
+      when :head
+        @col = 0
+      when :end
+        @col = @lines[@row].chars.length
+      when :doc_start
+        @row = 0
+        @col = 0
+      when :doc_end
+        @row = @lines.length - 1
+        @col = @lines[@row].chars.length
+      when :word_forward
+        start = word_start_forward(@lines[@row], @col)
+        @col = start unless start.nil?
+      when :word_back
+        start = word_start_backward(@lines[@row], @col)
+        @col = start unless start.nil?
+      end
+      self
+    end
+
+    # Undoes the last edit. Returns false when there is nothing to undo.
+    def undo
+      return false if @history.empty?
+
+      @redo << snapshot
+      restore(@history.pop)
+      true
+    end
+
+    # Redoes the last undone edit. Returns false when there is nothing to redo.
+    def redo_edit
+      return false if @redo.empty?
+
+      @history << snapshot
+      restore(@redo.pop)
+      true
+    end
+
+    # `redo` is a Ruby keyword, so the method carries another name and
+    # answers to both.
+    alias_method :redo, :redo_edit
+
+    # Selects the whole text.
+    def select_all
+      @anchor = [0, 0]
+      @row = @lines.length - 1
+      @col = @lines[@row].chars.length
+      self
+    end
+
+    # Starts a selection at the cursor.
+    def start_selection
+      @anchor = [@row, @col]
+      self
+    end
+
+    # Drops the selection.
+    def cancel_selection
+      @anchor = nil
+      self
+    end
+
+    # Whether a selection is held.
+    def selecting?
+      !@anchor.nil?
+    end
+
+    # The selected text.
+    def selected_text
+      range = selection
+      return "" if range.nil?
+
+      first, last = range
+      (first[0]..last[0]).map do |row|
+        characters = @lines[row].chars
+        from = row == first[0] ? first[1] : 0
+        to = row == last[0] ? last[1] : characters.length
+        characters[from...to].to_a.join
+      end.join("\n")
+    end
+
+    # The selected range as a first and a last position.
+    def selection
+      return nil if @anchor.nil?
+
+      [@anchor, [@row, @col]].sort_by { |(row, column)| [row, column] }
+    end
+
+    # Draws the text into a target at an area.
+    #
+    # The target takes a cell at an absolute position, so both a frame and a
+    # buffer work.
+    def render(target, area)
+      rows = visual_rows(area)
+      scroll_to_cursor(rows)
+      rows.each_with_index do |row, index|
+        y = area.y + index - @scroll
+        next if y < area.y || y >= area.y + area.height
+
+        draw_row(target, area, row, y)
+      end
+      self
+    end
+
+    # Where the cursor goes on the screen, as an x and a y.
+    def cursor_position(area)
+      rows = visual_rows(area)
+      index = cursor_row_index(rows)
+      row = rows[index] || { start: 0 }
+      x = area.x + gutter_width(area) + (@col - row[:start])
+      y = area.y + index - @scroll
+      [x, y]
+    end
+
+    # Applies a key event or a paste event. Returns true when the event
+    # changed the text or the cursor.
+    def handle_key(event)
+      case event[:type]
+      when :paste
+        insert_str(event[:text].to_s)
+        true
+      when :key
+        handle_key_event(event)
+      else
+        false
+      end
+    end
+
+    private
+
+    def handle_key_event(event)
+      return false if event[:kind] == :release
+
+      key = event[:key]
+      modifiers = event[:modifiers] || []
+      control = modifiers.include?(:ctrl)
+      alt = modifiers.include?(:alt)
+
+      case key
+      when :left then move_cursor(:back)
+      when :right then move_cursor(:forward)
+      when :up then move_cursor(:up)
+      when :down then move_cursor(:down)
+      when :home then move_cursor(:head)
+      when :end then move_cursor(:end)
+      when :page_up then move_cursor(:up)
+      when :page_down then move_cursor(:down)
+      when :enter then insert_newline
+      when :backspace then delete_char
+      when :delete then delete_next_char
+      when :tab then insert_str("\t")
+      else
+        return handle_control_key(key, control, alt) if control || alt
+        return false unless key.is_a?(String) && key.length == 1
+
+        insert_str(key)
+      end
+      true
+    end
+
+    def handle_control_key(key, control, alt)
+      if control
+        case key
+        when "a" then select_all
+        when "f" then move_cursor(:forward)
+        when "b" then move_cursor(:back)
+        when "n" then move_cursor(:down)
+        when "p" then move_cursor(:up)
+        when "e" then move_cursor(:end)
+        when "d" then delete_next_char
+        when "k" then delete_line_by_end
+        when "u" then delete_line_by_head
+        when "z" then undo
+        when "y" then redo_edit
+        else return false
+        end
+        return true
+      end
+
+      case key
+      when "f" then move_cursor(:word_forward)
+      when "b" then move_cursor(:word_back)
+      when "<" then move_cursor(:doc_start)
+      when ">" then move_cursor(:doc_end)
+      else return false
+      end
+      true
+    end
+
+    def edit
+      @history << snapshot
+      @redo.clear
+      yield
+    end
+
+    def snapshot
+      { lines: @lines.dup, row: @row, col: @col, anchor: @anchor }
+    end
+
+    def restore(state)
+      @lines = state[:lines].dup
+      @row = state[:row]
+      @col = state[:col]
+      @anchor = state[:anchor]
+    end
+
+    def text_width(area)
+      [area.width - gutter_width(area), 0].max
+    end
+
+    def gutter_width(area)
+      return 0 unless @line_numbers
+
+      @lines.length.to_s.length + 1
+    end
+
+    def visual_rows(area)
+      width = text_width(area)
+      rows = []
+      @lines.each_with_index do |line, index|
+        wrap_line(line, width).each_with_index do |piece, piece_index|
+          rows << { text: piece[:text], row: index, start: piece[:start], end: piece[:end], first: piece_index.zero? }
+        end
+      end
+      rows
+    end
+
+    # Splits a line into the pieces that are drawn one under the other.
+    def wrap_line(line, width)
+      characters = line.chars
+      return [{ text: "", start: 0, end: 0 }] if width.zero?
+
+      pieces = []
+      if @word_wrap
+        pieces = wrap_by_word(characters, width)
+      else
+        characters.each_slice(width) do |slice|
+          start = pieces.sum { |piece| piece[:text].length }
+          pieces << { text: slice.join, start: start, end: start + slice.length }
+        end
+      end
+      pieces = [{ text: "", start: 0, end: 0 }] if pieces.empty?
+      pieces
+    end
+
+    # Greedy word wrap. A word longer than the width is split by characters.
+    def wrap_by_word(characters, width)
+      pieces = []
+      segments = word_segments(characters)
+      start = 0
+      index = 0
+      segments.each do |segment|
+        segment_start, segment_length = segment
+        if segment_length > width
+          # The word does not fit on a line of its own, so it is split.
+          taken = 0
+          while taken < segment_length
+            take = [width, segment_length - taken].min
+            piece_start = segment_start + taken
+            pieces << { text: characters[piece_start...(piece_start + take)].join, start: piece_start, end: piece_start + take }
+            taken += take
+          end
+          start = segment_start + segment_length
+          next
+        end
+
+        if (segment_start + segment_length - start) > width && segment_start > start
+          pieces << { text: characters[start...segment_start].join, start: start, end: segment_start }
+          start = segment_start
+        end
+        index = segment_start + segment_length
+      end
+      pieces << { text: characters[start...index].join, start: start, end: index } if index > start
+      pieces = [{ text: "", start: 0, end: 0 }] if pieces.empty?
+      pieces
+    end
+
+    # The line as words with the spaces that follow them, and where each of
+    # them starts.
+    def word_segments(characters)
+      segments = []
+      index = 0
+      length = characters.length
+      while index < length
+        segment_start = index
+        index += 1 while index < length && !characters[index].match?(/\s/)
+        index += 1 while index < length && characters[index].match?(/\s/)
+        segments << [segment_start, index - segment_start]
+      end
+      segments
+    end
+
+    def cursor_row_index(rows)
+      index = rows.index { |row| row[:row] == @row && @col >= row[:start] && @col < row[:end] }
+      index ||= rows.index { |row| row[:row] == @row && @col == row[:end] }
+      index ||= rows.index { |row| row[:row] == @row }
+      index || 0
+    end
+
+    def scroll_to_cursor(rows)
+      index = cursor_row_index(rows)
+      height = rows.length
+      @scroll = index if index < @scroll
+      @scroll = index - height + 1 if height.positive? && index >= @scroll + height && index >= height
+      @scroll = 0 if @scroll.negative?
+      @scroll
+    end
+
+    def draw_row(target, area, row, y)
+      x = area.x + gutter_width(area)
+      if @line_numbers
+        number = row[:first] ? "#{row[:row] + 1} " : "  "
+        target.set_string(area.x, y, number, Ratatui::Style.new)
+      end
+
+      row_style = row[:row] == @row ? @cursor_line_style : nil
+      selection = selection_range_in_row(row)
+      if row_style.nil? && selection.nil?
+        target.set_string(x, y, row[:text], @style || Ratatui::Style.new)
+        return
+      end
+
+      row[:text].chars.each_with_index do |character, offset|
+        cell = Ratatui::Cell.new(character)
+        cell = cell.set_style(@style) if @style
+        cell = cell.set_style(row_style) if row_style
+        cell = cell.set_style(@selection_style) if selection&.cover?(x + offset)
+        target.set_cell(x + offset, y, cell)
+      end
+    end
+
+    # The columns of the selection that fall on a drawn row.
+    def selection_range_in_row(row)
+      range = selection
+      return nil if range.nil?
+
+      first, last = range
+      return nil unless row[:row] >= first[0] && row[:row] <= last[0]
+
+      from = row[:row] == first[0] ? first[1] : 0
+      to = row[:row] == last[0] ? last[1] : row[:end]
+      from = row[:start] if from < row[:start]
+      to = row[:end] if to > row[:end]
+      return nil if to <= from
+
+      Columns.new(from, to)
+    end
+
+    # A range of columns on a drawn row.
+    class Columns
+      def initialize(from, to)
+        @from = from
+        @to = to
+      end
+
+      def cover?(column)
+        column >= @from && column < @to
+      end
+    end
+
+    # The kind of a character for word boundaries: a space, a punctuation mark
+    # or anything else.
+    def char_kind(character)
+      return :space if character.match?(/\s/)
+      return :other if character == "_"
+      return :punct if character.ascii_only? && character.match?(/[[:punct:]]/)
+
+      :other
+    end
+
+    # The head of the next word after a column.
+    def word_start_forward(line, start_col)
+      characters = line.chars
+      return nil if characters[start_col].nil?
+
+      previous = char_kind(characters[start_col])
+      (start_col + 1...characters.length).each do |column|
+        current = char_kind(characters[column])
+        return column if current != :space && previous != current
+
+        previous = current
+      end
+      nil
+    end
+
+    # The last column of the word at a column.
+    def word_end_forward(line, start_col)
+      characters = line.chars
+      return nil if characters[start_col].nil?
+
+      previous = char_kind(characters[start_col])
+      last_column = start_col
+      (start_col + 1...characters.length).each do |column|
+        current = char_kind(characters[column])
+        return column - 1 if previous != :space && current != previous
+
+        previous = current
+        last_column = column
+      end
+      previous == :space ? nil : last_column
+    end
+
+    # The head of the word before a column.
+    def word_start_backward(line, start_col)
+      characters = line.chars
+      return nil if start_col.zero?
+
+      index = [start_col, characters.length].min - 1
+      current = char_kind(characters[index])
+      while index.positive?
+        index -= 1
+        following = char_kind(characters[index])
+        return index + 1 if current != :space && following != current
+
+        current = following
+      end
+      current == :space ? nil : 0
+    end
+  end
+end

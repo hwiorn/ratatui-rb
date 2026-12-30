@@ -1,0 +1,254 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+RSpec.describe Ratatui::TextArea do
+  def key(name, modifiers: [], kind: :press)
+    { type: :key, key: name, modifiers: modifiers, kind: kind }
+  end
+
+  describe "the model" do
+    it "starts with one empty line and the cursor at the top left" do
+      area = described_class.new
+      expect(area.lines).to eq([""])
+      expect(area.cursor).to eq([0, 0])
+    end
+
+    it "keeps the lines it was built with" do
+      expect(described_class.new(%w[one two]).lines).to eq(%w[one two])
+    end
+
+    it "inserts text at the cursor" do
+      area = described_class.new(["ab"])
+      area.insert_str("XY")
+      expect(area.lines).to eq(["XYab"])
+      expect(area.cursor).to eq([0, 2])
+    end
+
+    it "inserts a newline as a new line" do
+      area = described_class.new(["ab"])
+      area.insert_str("c\nd")
+      expect(area.lines).to eq(["c", "dab"])
+      expect(area.cursor).to eq([1, 1])
+    end
+
+    it "deletes the character before the cursor" do
+      area = described_class.new(["abc"])
+      area.move_cursor(:end)
+      area.delete_char
+      expect(area.lines).to eq(["ab"])
+      expect(area.cursor).to eq([0, 2])
+    end
+
+    it "joins the previous line when the cursor is at the head" do
+      area = described_class.new(%w[ab cd])
+      area.move_cursor(:down)
+      area.delete_char
+      expect(area.lines).to eq(["abcd"])
+      expect(area.cursor).to eq([0, 2])
+    end
+
+    it "deletes the character at the cursor" do
+      area = described_class.new(["abc"])
+      area.delete_next_char
+      expect(area.lines).to eq(["bc"])
+    end
+
+    it "deletes to the head of the line" do
+      area = described_class.new(["abcdef"])
+      area.move_cursor(:forward)
+      area.delete_line_by_head
+      expect(area.lines).to eq(["bcdef"])
+      expect(area.cursor).to eq([0, 0])
+    end
+
+    it "deletes to the end of the line" do
+      area = described_class.new(["abcdef"])
+      area.move_cursor(:forward)
+      area.delete_line_by_end
+      expect(area.lines).to eq(["a"])
+    end
+
+    it "deletes the word before the cursor" do
+      area = described_class.new(["hello world"])
+      area.move_cursor(:end)
+      area.delete_word
+      expect(area.lines).to eq(["hello "])
+    end
+
+    it "clears the text" do
+      area = described_class.new(%w[one two])
+      area.clear
+      expect(area.lines).to eq([""])
+      expect(area.cursor).to eq([0, 0])
+    end
+  end
+
+  describe "the cursor" do
+    it "moves forward and back across the line boundary" do
+      area = described_class.new(%w[ab cd])
+      area.move_cursor(:end)
+      area.move_cursor(:forward)
+      expect(area.cursor).to eq([1, 0])
+      area.move_cursor(:back)
+      expect(area.cursor).to eq([0, 2])
+    end
+
+    it "moves to the head and the end of the line" do
+      area = described_class.new(["abc"])
+      area.move_cursor(:end)
+      expect(area.cursor).to eq([0, 3])
+      area.move_cursor(:head)
+      expect(area.cursor).to eq([0, 0])
+    end
+
+    it "moves to the start and the end of the text" do
+      area = described_class.new(%w[ab cd])
+      area.move_cursor(:doc_end)
+      expect(area.cursor).to eq([1, 2])
+      area.move_cursor(:doc_start)
+      expect(area.cursor).to eq([0, 0])
+    end
+
+    it "moves by word" do
+      area = described_class.new(["alpha beta"])
+      area.move_cursor(:word_forward)
+      expect(area.cursor).to eq([0, 6])
+      area.move_cursor(:word_back)
+      expect(area.cursor).to eq([0, 0])
+    end
+
+    it "keeps the column when moving between lines" do
+      area = described_class.new(%w[abcd ef])
+      area.move_cursor(:forward)
+      area.move_cursor(:forward)
+      area.move_cursor(:down)
+      expect(area.cursor).to eq([1, 2])
+    end
+  end
+
+  describe "the history" do
+    it "undoes and redoes an edit" do
+      area = described_class.new(["a"])
+      area.insert_str("b")
+      expect(area.lines).to eq(["ba"])
+      area.undo
+      expect(area.lines).to eq(["a"])
+      area.redo
+      expect(area.lines).to eq(["ba"])
+    end
+
+    it "does not undo a move" do
+      area = described_class.new(["a"])
+      area.move_cursor(:end)
+      expect(area.undo).to be(false)
+      expect(area.cursor).to eq([0, 1])
+    end
+  end
+
+  describe "the selection" do
+    it "selects all the text" do
+      area = described_class.new(%w[ab cd])
+      area.select_all
+      expect(area.selected_text).to eq("ab\ncd")
+    end
+
+    it "keeps the selected text while the cursor moves" do
+      area = described_class.new(["abc"])
+      area.move_cursor(:forward)
+      area.start_selection
+      area.move_cursor(:forward)
+      expect(area.selected_text).to eq("b")
+    end
+
+    it "cancels the selection" do
+      area = described_class.new(["abc"])
+      area.select_all
+      area.cancel_selection
+      expect(area.selected_text).to eq("")
+    end
+  end
+
+  describe "the drawing" do
+    let(:area) { Ratatui::Rect.new(0, 0, 10, 3) }
+
+    it "draws the lines into a buffer" do
+      buffer = Ratatui::Buffer.empty(area)
+      described_class.new(%w[one two]).render(buffer, area)
+      expect(buffer.cell(0, 0).symbol).to eq("o")
+      expect(buffer.cell(0, 1).symbol).to eq("t")
+    end
+
+    it "draws the cursor line with its style" do
+      buffer = Ratatui::Buffer.empty(area)
+      text = described_class.new(%w[one two])
+      text.cursor_line_style = Ratatui::Style.new.bg(:blue)
+      text.render(buffer, area)
+      expect(buffer.cell(0, 0).style.bg).to eq(Ratatui::Color.named(:blue))
+      expect(buffer.cell(0, 1).style.bg).not_to eq(Ratatui::Color.named(:blue))
+    end
+
+    it "wraps a long line when word wrap is on" do
+      buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 4, 3))
+      text = described_class.new(["abcdef gh"])
+      text.word_wrap = true
+      text.render(buffer, Ratatui::Rect.new(0, 0, 4, 3))
+      expect(buffer.cell(0, 0).symbol).to eq("a")
+      expect(buffer.cell(0, 1).symbol).to eq("e")
+    end
+
+    it "draws the line numbers in a gutter" do
+      buffer = Ratatui::Buffer.empty(area)
+      text = described_class.new(%w[one two])
+      text.line_numbers = true
+      text.render(buffer, area)
+      expect(buffer.cell(0, 0).symbol).to eq("1")
+      expect(buffer.cell(0, 1).symbol).to eq("2")
+    end
+
+    it "reports where the cursor goes on the screen" do
+      text = described_class.new(%w[one two])
+      text.move_cursor(:down)
+      expect(text.cursor_position(area)).to eq([0, 1])
+    end
+  end
+
+  describe "the key handling" do
+    it "inserts a typed character" do
+      area = described_class.new
+      expect(area.handle_key(key("a"))).to be(true)
+      expect(area.lines).to eq(["a"])
+    end
+
+    it "moves the cursor on an arrow key" do
+      area = described_class.new(%w[ab cd])
+      area.handle_key(key(:down))
+      expect(area.cursor).to eq([1, 0])
+    end
+
+    it "deletes on backspace" do
+      area = described_class.new(["ab"])
+      area.move_cursor(:end)
+      area.handle_key(key(:backspace))
+      expect(area.lines).to eq(["a"])
+    end
+
+    it "moves by word on the emacs keys" do
+      area = described_class.new(["alpha beta"])
+      area.handle_key(key("f", modifiers: [:alt]))
+      expect(area.cursor).to eq([0, 6])
+    end
+
+    it "ignores a key release" do
+      area = described_class.new
+      expect(area.handle_key(key("a", kind: :release))).to be(false)
+      expect(area.lines).to eq([""])
+    end
+
+    it "inserts pasted text" do
+      area = described_class.new
+      area.handle_key({ type: :paste, text: "hi" })
+      expect(area.lines).to eq(["hi"])
+    end
+  end
+end

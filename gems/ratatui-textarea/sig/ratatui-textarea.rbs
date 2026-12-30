@@ -1,0 +1,37 @@
+module Ratatui
+  class TextArea
+    def initialize: (?Array[String] lines, ?word_wrap: bool, ?line_numbers: bool) -> void
+    attr_reader lines: Array[String]
+    attr_reader cursor: [Integer, Integer]
+    attr_accessor style: Style?
+    attr_accessor cursor_line_style: Style?
+    attr_accessor selection_style: Style?
+    def word_wrap: () -> bool
+    def word_wrap=: (bool value) -> bool
+    def line_numbers: () -> bool
+    def line_numbers=: (bool value) -> bool
+    def text: () -> String
+    def insert_str: (String string) -> self
+    def insert_char: (String character) -> self
+    def insert_newline: () -> self
+    def delete_char: () -> self
+    def delete_next_char: () -> self
+    def delete_line_by_head: () -> self
+    def delete_line_by_end: () -> self
+    def delete_word: () -> self
+    def delete_next_word: () -> self
+    def clear: () -> self
+    def move_cursor: (Symbol move) -> self
+    def undo: () -> bool
+    def redo: () -> bool
+    def select_all: () -> self
+    def start_selection: () -> self
+    def cancel_selection: () -> self
+    def selecting?: () -> bool
+    def selected_text: () -> String
+    def selection: () -> [[Integer, Integer], [Integer, Integer]]?
+    def render: (untyped target, Rect area) -> self
+    def cursor_position: (Rect area) -> [Integer, Integer]
+    def handle_key: (Hash[Symbol, untyped] event) -> bool
+  end
+end
