@@ -271,6 +271,14 @@ module Ratatui
     # terminal takes the character's colour from there. Raises ArgumentError
     # outside the area.
     def set_cell_style: (Integer x, Integer y, Style style) -> void
+    # Writes the cell at (x, y), replacing what was drawn there. Raises
+    # ArgumentError outside the area and TypeError when the value is not a cell.
+    def set_cell: (Integer x, Integer y, Cell cell) -> void
+    # Writes a string at (x, y) with an optional style. Raises ArgumentError
+    # outside the area.
+    def set_string: (Integer x, Integer y, String string, ?Style style) -> void
+    # The cells of the frame buffer in row order.
+    def content: () -> Array[Cell]
   end
 
   # Owns the backend and drives rendering. `Terminal.new` uses the real

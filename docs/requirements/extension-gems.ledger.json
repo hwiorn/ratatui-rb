@@ -1,0 +1,379 @@
+{
+  "schema_version": 2,
+  "topic": "extension-gems: ratatui 계열 추가 라이브러리를 Ruby 확장 gem으로 배포한다",
+  "source": "docs/requirements/extension-gems-design.md",
+  "requirements": [
+    {
+      "id": "REQ-EXT-1",
+      "title": "A frame cell written from a draw block reaches the screen unchanged",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/requirements/extension-gems-design.md#결정",
+      "observation": {
+        "given": "a draw block holds a valid frame",
+        "when": "the block writes a cell at a coordinate",
+        "then": "that coordinate shows the written symbol and style on the next frame and every other cell keeps what it had"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "cases": [
+              "writes a cell with a symbol and a style and sees both on the screen",
+              "writes a cell outside the frame area and raises an argument error"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "cases": [
+              "a later write at the same coordinate replaces the earlier one"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The write touches the frame buffer already held by the terminal."
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "cases": [
+              "a write with a cell of another type raises a type error"
+            ]
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "One cell write per call on a buffer already held."
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The result is the drawn frame itself; the library keeps no log."
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "depth": "e2e",
+            "environment": "built native extension driving the test terminal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-EXT-2",
+      "title": "A string written from a draw block fills cells with that text",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/requirements/extension-gems-design.md#분류",
+      "observation": {
+        "given": "a draw block holds a valid frame",
+        "when": "the block writes a string at a coordinate with a style",
+        "then": "the cells carry the string symbols and the style, and cells outside the string keep what they had"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "cases": [
+              "writes a string and reads the symbols back from the frame",
+              "writes a string without a style and keeps the default style"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "cases": [
+              "a string write after a cell write at the same coordinate wins"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The write touches the frame buffer already held by the terminal."
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "cases": [
+              "a string write past the frame edge raises an argument error"
+            ]
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "One string write per call on a buffer already held."
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The result is the drawn frame itself; the library keeps no log."
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "depth": "e2e",
+            "environment": "built native extension driving the test terminal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-EXT-3",
+      "title": "The frame content can be read in row order",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/requirements/extension-gems-design.md#분류",
+      "observation": {
+        "given": "a draw block holds a valid frame",
+        "when": "the block reads the frame content",
+        "then": "the cells come back in row order and later writes show up in a later read"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "cases": [
+              "reads the content after a widget drew and sees its symbols in row order"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "cases": [
+              "reads the content again after a write and sees the new symbol"
+            ]
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The read touches the frame buffer already held by the terminal."
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The read returns cells the caller already owns."
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "One array of cells per read; callers that read every frame pay for it."
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The result is the returned cells; the library keeps no log."
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/frame_buffer_spec.rb",
+            "depth": "e2e",
+            "environment": "built native extension driving the test terminal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-EXT-4",
+      "title": "An extension gem in this repo packages on its own without a Rust toolchain",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/requirements/extension-gems-design.md#결정",
+      "observation": {
+        "given": "an extension gem lives under gems/",
+        "when": "it is built as a gem",
+        "then": "it has its own gemspec and version, depends on ratatui-rb, and needs no Rust toolchain to install from source"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "gems/ratatui-spinner/spec/spinner_spec.rb",
+            "cases": [
+              "the gem builds with gem build --strict and installs without a compiler"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "Packaging has no ordering beyond the dependency on ratatui-rb."
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "test",
+            "ref": "gems/ratatui-spinner/spec/spinner_spec.rb",
+            "cases": [
+              "the gem declares ratatui-rb as a runtime dependency and no other gem"
+            ]
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The gem loads no service, file or device of its own."
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "Pure Ruby files; no native artifact."
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The result is the rendered widget; the gem keeps no log."
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "gems/ratatui-spinner/spec/spinner_spec.rb",
+            "depth": "e2e",
+            "environment": "installed gem driving the test terminal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-EXT-5",
+      "title": "An extension gem keeps MIT terms and third-party notices",
+      "level": "L2",
+      "origin": "user_confirmed",
+      "source_ref": "docs/requirements/extension-gems-design.md#분류",
+      "observation": {
+        "given": "an extension gem vendors or wraps third-party code",
+        "when": "it is published",
+        "then": "the MIT notice stays with the gem and any vendored third-party code keeps its own author and license notice"
+      },
+      "rows": [
+        {
+          "lens": "input_classes",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/publishing_spec.rb",
+            "cases": [
+              "the gemspec carries an MIT license and the license file ships in the gem"
+            ]
+          }
+        },
+        {
+          "lens": "state_order",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "License files do not change over time."
+          }
+        },
+        {
+          "lens": "dependency_failure",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The gem fetches nothing at build or run time."
+          }
+        },
+        {
+          "lens": "trust_boundary",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "License notices travel inside the packaged gem."
+          }
+        },
+        {
+          "lens": "cost",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "One license file per gem."
+          }
+        },
+        {
+          "lens": "observability",
+          "closure": {
+            "kind": "out_of_scope",
+            "reason": "The result is the packaged gem contents; the gem keeps no log."
+          }
+        },
+        {
+          "lens": "reach",
+          "closure": {
+            "kind": "test",
+            "ref": "spec/publishing_spec.rb",
+            "depth": "e2e",
+            "environment": "built gem contents"
+          }
+        }
+      ]
+    }
+  ],
+  "approvals": [
+    {
+      "approval": "SPECCHG-20261230-EXTENSION-GEMS",
+      "ids": [
+        "REQ-EXT-1",
+        "REQ-EXT-2",
+        "REQ-EXT-3",
+        "REQ-EXT-4",
+        "REQ-EXT-5"
+      ]
+    }
+  ]
+}

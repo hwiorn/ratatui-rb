@@ -41,6 +41,7 @@ use ratatui::crossterm::terminal::{
     EnterAlternateScreen,
 };
 use ratatui::crossterm::{execute, queue, Command};
+use ratatui::style::Style;
 use ratatui::text::Span;
 use ratatui::{Frame, Terminal};
 
@@ -213,6 +214,64 @@ impl RFrame {
         }
         buffer[(column, row)].set_style(style);
         Ok(())
+    }
+
+    fn set_cell(ruby: &Ruby, rb_self: &Self, x: i64, y: i64, value: Value) -> Result<(), Error> {
+        let cell = <&RCell>::try_convert(value).map_err(|_| {
+            Error::new(ruby.exception_type_error(), "expected a Ratatui::Cell")
+        })?;
+        let ptr = rb_self.frame_ptr(ruby)?;
+        // SAFETY: see `area`.
+        let frame = unsafe { &mut *ptr };
+        let buffer = frame.buffer_mut();
+        let Some((column, row)) = position(x, y).filter(|&at| buffer.cell(at).is_some()) else {
+            return Err(Error::new(
+                ruby.exception_arg_error(),
+                format!("position ({x}, {y}) is outside the buffer area"),
+            ));
+        };
+        buffer[(column, row)] = cell.0.clone();
+        Ok(())
+    }
+
+    fn set_string(ruby: &Ruby, rb_self: &Self, args: &[Value]) -> Result<(), Error> {
+        let (x, y, text, style) = match args {
+            [x, y, text] => (i64::try_convert(*x)?, i64::try_convert(*y)?, *text, Style::default()),
+            [x, y, text, style] => (
+                i64::try_convert(*x)?,
+                i64::try_convert(*y)?,
+                *text,
+                style_from_value(ruby, *style)?,
+            ),
+            _ => {
+                return Err(Error::new(
+                    ruby.exception_arg_error(),
+                    "expected a coordinate, a string and an optional style",
+                ))
+            }
+        };
+        let text = String::try_convert(text)?;
+        let ptr = rb_self.frame_ptr(ruby)?;
+        // SAFETY: see `area`.
+        let frame = unsafe { &mut *ptr };
+        let buffer = frame.buffer_mut();
+        let Some((column, row)) = position(x, y).filter(|&at| buffer.cell(at).is_some()) else {
+            return Err(Error::new(
+                ruby.exception_arg_error(),
+                format!("position ({x}, {y}) is outside the buffer area"),
+            ));
+        };
+        buffer.set_string(column, row, text, style);
+        Ok(())
+    }
+
+    fn content(ruby: &Ruby, rb_self: &Self) -> Result<magnus::RArray, Error> {
+        let ptr = rb_self.frame_ptr(ruby)?;
+        // SAFETY: see `area`.
+        let frame = unsafe { &mut *ptr };
+        Ok(ruby.ary_from_iter(
+            frame.buffer_mut().content().iter().cloned().map(RCell::from),
+        ))
     }
 }
 
@@ -992,6 +1051,9 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     frame.define_method("set_cursor_position", method!(RFrame::set_cursor_position, 2))?;
     frame.define_method("cell", method!(RFrame::cell, 2))?;
     frame.define_method("set_cell_style", method!(RFrame::set_cell_style, 3))?;
+    frame.define_method("set_cell", method!(RFrame::set_cell, 3))?;
+    frame.define_method("set_string", method!(RFrame::set_string, -1))?;
+    frame.define_method("content", method!(RFrame::content, 0))?;
 
     let terminal = module.define_class("Terminal", object)?;
     #[cfg(unix)]

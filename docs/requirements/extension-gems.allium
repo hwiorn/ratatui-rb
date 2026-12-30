@@ -1,0 +1,17 @@
+# ratatui-rb 확장 gem 요구사항
+# 원장: docs/requirements/extension-gems.ledger.json
+
+# REQ-EXT-1
+default frame-cell-write: draw 블록 안에서 frame.set_cell(x, y, Ratatui::Cell)를 부르면 → 그 좌표의 기호와 스타일이 다음 화면에 그대로 반영되고 다른 셀은 바뀌지 않는다
+
+# REQ-EXT-2
+default frame-string-write: draw 블록 안에서 frame.set_string(x, y, "텍스트", 스타일)를 부르면 → 셀 기호가 문자열로 채워지고 스타일이 적용되며 문자열 범위를 벗어난 셀은 바뀌지 않는다
+
+# REQ-EXT-3
+default frame-content-read: draw 블록 안에서 frame.content를 읽으면 → 현재 프레임 버퍼의 셀들이 행 우선 순서로 주어지고 이후의 쓰기가 그 값에 반영된다
+
+# REQ-EXT-4
+default extension-gem-package: 이 repo의 gems/ 아래에 놓인 확장 gem은 → 자체 gemspec과 독립 시맨버를 갖고 ratatui-rb gem에 의존하며 소스 설치에서 Rust 툴체인을 요구하지 않는다
+
+# REQ-EXT-5
+default extension-gem-license: 확장 gem은 → MIT 라이선스 표기를 유지하고 vendored 제3자 코드는 원 저작자와 라이선스 표기를 유지한다
