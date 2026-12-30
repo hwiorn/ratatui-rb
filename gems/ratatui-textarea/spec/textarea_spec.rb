@@ -299,3 +299,54 @@ RSpec.describe "Ratatui::TextArea edges" do
     expect(buffer.cell(0, drawn).symbol).not_to eq(" ")
   end
 end
+
+# The second review of the extension gems found the edges of the selection.
+RSpec.describe "Ratatui::TextArea selection edges" do
+  let(:area) { Ratatui::Rect.new(0, 0, 10, 3) }
+
+  it "draws a selection without a selection style" do
+    buffer = Ratatui::Buffer.empty(area)
+    text = Ratatui::TextArea.new(["abc"])
+    text.select_all
+    expect { text.render(buffer, area) }.not_to raise_error
+    expect(buffer.cell(0, 0).symbol).to eq("a")
+  end
+
+  it "marks the selected text with the selection style" do
+    buffer = Ratatui::Buffer.empty(area)
+    text = Ratatui::TextArea.new(["abc"])
+    text.selection_style = Ratatui::Style.new.bg(:blue)
+    text.select_all
+    text.render(buffer, area)
+    expect(buffer.cell(0, 0).style.bg).to eq(Ratatui::Color.named(:blue))
+  end
+
+  it "keeps the cursor inside the area" do
+    text = Ratatui::TextArea.new(["abcd"])
+    text.move_cursor(:end)
+    x, y = text.cursor_position(Ratatui::Rect.new(0, 0, 4, 1))
+    expect(x).to eq(3)
+    expect(y).to eq(0)
+  end
+
+  it "says that a move at the end of the text changed nothing" do
+    text = Ratatui::TextArea.new(["ab"])
+    text.move_cursor(:end)
+    expect(text.move_cursor(:forward)).to be(false)
+  end
+
+  it "keeps the selection when a line is merged" do
+    text = Ratatui::TextArea.new(%w[one two])
+    text.move_cursor(:down)
+    text.start_selection
+    text.delete_char
+    expect { text.selected_text }.not_to raise_error
+    expect(text.lines).to eq(["onetwo"])
+  end
+
+  it "does not record an edit when nothing was deleted" do
+    text = Ratatui::TextArea.new
+    text.delete_char
+    expect(text.redo_edit).to be(false)
+  end
+end

@@ -108,6 +108,8 @@ module Ratatui
     # Deletes the character before the cursor, joining the previous line when
     # the cursor is at the head of a line.
     def delete_char
+      return self if @col.zero? && @row.zero?
+
       edit do
         if @col.positive?
           characters = @lines[@row].chars
@@ -119,6 +121,7 @@ module Ratatui
           @col = previous.chars.length
           @lines[@row - 1] = previous + @lines[@row]
           @lines.delete_at(@row)
+          move_anchor_for_removed_row(@row)
           @row -= 1
         end
       end
@@ -128,6 +131,8 @@ module Ratatui
     # Deletes the character at the cursor, joining the next line when the
     # cursor is at the end of a line.
     def delete_next_char
+      return self if @col >= @lines[@row].chars.length && @row >= @lines.length - 1
+
       edit do
         line = @lines[@row]
         if @col < line.chars.length
@@ -137,6 +142,7 @@ module Ratatui
         elsif @row < @lines.length - 1
           @lines[@row] = line + @lines[@row + 1]
           @lines.delete_at(@row + 1)
+          move_anchor_for_removed_row(@row + 1)
         end
       end
       self
@@ -200,6 +206,13 @@ module Ratatui
     # Moves the cursor. The moves are :forward, :back, :up, :down, :head,
     # :end, :doc_start, :doc_end, :word_forward and :word_back.
     def move_cursor(move)
+      before = [@row, @col]
+      moved = move_cursor_to(move)
+      moved && before != [@row, @col]
+    end
+
+    # Moves the cursor and answers true.
+    def move_cursor_to(move)
       case move
       when :forward
         if @col < @lines[@row].chars.length
@@ -287,6 +300,21 @@ module Ratatui
       self
     end
 
+    # The anchor of the selection follows the rows when a line is merged into
+    # the one above it.
+    def move_anchor_for_removed_row(removed_row)
+      return if @anchor.nil?
+
+      if @anchor[0] == removed_row
+        @anchor = [removed_row - 1, @anchor[1]]
+      elsif @anchor[0] > removed_row
+        @anchor = [@anchor[0] - 1, @anchor[1]]
+      end
+      return if @anchor[0].negative?
+
+      @anchor = [@anchor[0], [@anchor[1], @lines[@anchor[0]].chars.length].min]
+    end
+
     # Whether a selection is held.
     def selecting?
       !@anchor.nil?
@@ -335,6 +363,9 @@ module Ratatui
       index = cursor_row_index(rows)
       row = rows[index] || { start: 0 }
       x = area.x + gutter_width(area) + (@col - row[:start])
+      # The cursor stays inside the area, also when the line is as wide as
+      # the area.
+      x = area.x + area.width - 1 if x >= area.x + area.width
       y = area.y + index - @scroll
       [x, y]
     end
@@ -574,7 +605,9 @@ module Ratatui
         cell = Ratatui::Cell.new(character)
         cell = cell.set_style(@style) if @style
         cell = cell.set_style(row_style) if row_style
-        cell = cell.set_style(@selection_style) if selection&.cover?(x + offset)
+        if @selection_style && selection&.cover?(row[:start] + offset)
+          cell = cell.set_style(@selection_style)
+        end
         target.set_cell(x + offset, y, cell)
       end
     end
