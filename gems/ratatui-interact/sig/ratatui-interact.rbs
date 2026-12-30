@@ -1,0 +1,51 @@
+module Ratatui
+  module Interact
+    VERSION: String
+
+    class FocusManager
+      def initialize: () -> void
+      def register: (untyped element) -> bool
+      def register_all: (Array[untyped] elements) -> Array[bool]
+      def clear: () -> self
+      def current: () -> untyped
+      def current_index: () -> Integer?
+      def focused?: (untyped element) -> bool
+      def focus_next: () -> self
+      def focus_previous: () -> self
+      def focus: (untyped element) -> bool
+      def focus_index: (Integer index) -> bool
+      def focus_first: () -> self
+      def focus_last: () -> self
+      def unfocus: () -> self
+      def has_focus?: () -> bool
+      def length: () -> Integer
+      def size: () -> Integer
+      def empty?: () -> bool
+      def elements: () -> Array[untyped]
+      def remove: (untyped element) -> bool
+    end
+
+    class MouseRouter
+      class Entry
+        attr_accessor component: untyped
+        attr_accessor area: Rect
+        def initialize: (untyped component, Rect area) -> void
+      end
+
+      def initialize: () -> void
+      def add: (untyped component, Rect area) -> self
+      def clear: () -> self
+      def entries: () -> Array[Entry]
+      def handle: (Hash[Symbol, untyped] event) -> bool
+    end
+
+    class Router
+      attr_reader focus: FocusManager
+      attr_reader mouse: MouseRouter
+
+      def initialize: (?focus: FocusManager, ?mouse: MouseRouter) -> void
+      def handle: (Hash[Symbol, untyped] event) -> bool
+      def handle_key: (Hash[Symbol, untyped] event) -> bool
+    end
+  end
+end

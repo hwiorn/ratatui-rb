@@ -1,0 +1,52 @@
+PATH
+  remote: ../..
+  specs:
+    ratatui-rb (0.6.0)
+      rb_sys (~> 0.9.97)
+
+PATH
+  remote: .
+  specs:
+    ratatui-interact (0.1.0)
+      ratatui-rb (~> 0.3)
+
+GEM
+  remote: https://rubygems.org/
+  specs:
+    diff-lcs (1.6.2)
+    logger (1.7.0)
+    rake (13.4.2)
+    rake-compiler-dock (1.12.0)
+    rb_sys (0.9.130)
+      rake-compiler-dock (= 1.12.0)
+    rbs (3.10.4)
+      logger
+      tsort
+    rspec (3.13.2)
+      rspec-core (~> 3.13.0)
+      rspec-expectations (~> 3.13.0)
+      rspec-mocks (~> 3.13.0)
+    rspec-core (3.13.8)
+      rspec-support (~> 3.13.0)
+    rspec-expectations (3.13.7)
+      diff-lcs (>= 1.2.0, < 2.0)
+      rspec-support (~> 3.13.0)
+    rspec-mocks (3.13.10)
+      diff-lcs (>= 1.2.0, < 2.0)
+      rspec-support (~> 3.13.0)
+    rspec-support (3.13.9)
+    tsort (0.2.0)
+
+PLATFORMS
+  ruby
+  x86_64-linux
+
+DEPENDENCIES
+  rake (~> 13.0)
+  ratatui-interact!
+  ratatui-rb!
+  rbs (>= 3.6, < 5)
+  rspec (~> 3.13)
+
+BUNDLED WITH
+   2.6.9
