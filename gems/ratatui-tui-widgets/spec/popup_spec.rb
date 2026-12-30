@@ -86,3 +86,24 @@ RSpec.describe "Ratatui::Widgets::Popup edges" do
     expect(buffer.cell(4, 0).symbol).to eq("╮")
   end
 end
+
+# The third review of the extension gems found the width of the text.
+RSpec.describe "Ratatui::Widgets::Popup width" do
+  it "counts the cells of a wide character" do
+    area = Ratatui::Rect.new(0, 0, 10, 3)
+    buffer = Ratatui::Buffer.empty(area)
+    Ratatui::Widgets::Popup.new("한글").render(buffer, area)
+    # The popup is six cells wide: four for the text and two for the border.
+    # It sits in the middle of the area, so it starts in the third cell.
+    expect(buffer.cell(2, 0).symbol).to eq("╭")
+    expect(buffer.cell(3, 1).symbol).to eq("한")
+    expect(buffer.cell(7, 1).symbol).to eq("│")
+  end
+
+  it "keeps the border when the text is wide" do
+    area = Ratatui::Rect.new(0, 0, 5, 3)
+    buffer = Ratatui::Buffer.empty(area)
+    Ratatui::Widgets::Popup.new("가나다").render(buffer, area)
+    expect(buffer.cell(4, 1).symbol).to eq("│")
+  end
+end

@@ -151,57 +151,57 @@ module Ratatui
       def symbol_for_position(glyph, row, col)
         case pixel_size
         when :full
-          glyph[row] & (1 << col) != 0 ? "█" : " "
+          row_bits(glyph, row) & (1 << col) != 0 ? "█" : " "
         when :half_height
-          half_height_symbol(glyph[row] & (1 << col), glyph[row + 1] & (1 << col))
+          half_height_symbol(row_bits(glyph, row) & (1 << col), row_bits(glyph, row + 1) & (1 << col))
         when :half_width
-          half_width_symbol(glyph[row] & (1 << col), glyph[row] & (1 << (col + 1)))
+          half_width_symbol(row_bits(glyph, row) & (1 << col), row_bits(glyph, row) & (1 << (col + 1)))
         when :quadrant
           quadrant_symbol(
-            glyph[row] & (1 << col),
-            glyph[row] & (1 << (col + 1)),
-            glyph[row + 1] & (1 << col),
-            glyph[row + 1] & (1 << (col + 1))
+            row_bits(glyph, row) & (1 << col),
+            row_bits(glyph, row) & (1 << (col + 1)),
+            row_bits(glyph, row + 1) & (1 << col),
+            row_bits(glyph, row + 1) & (1 << (col + 1))
           )
         when :third_height
           sextant_symbol(
-            glyph[row] & (1 << col),
-            glyph[row] & (1 << (col + 1)),
-            glyph[row + 1] & (1 << col),
-            glyph[row + 1] & (1 << (col + 1)),
-            glyph[row + 2] & (1 << col),
-            glyph[row + 2] & (1 << (col + 1))
+            row_bits(glyph, row) & (1 << col),
+            row_bits(glyph, row) & (1 << (col + 1)),
+            row_bits(glyph, row + 1) & (1 << col),
+            row_bits(glyph, row + 1) & (1 << (col + 1)),
+            row_bits(glyph, row + 2) & (1 << col),
+            row_bits(glyph, row + 2) & (1 << (col + 1))
           )
         when :sextant
           sextant_symbol(
-            glyph[row] & (1 << col),
-            glyph[row] & (1 << (col + 1)),
-            glyph[row + 1] & (1 << col),
-            glyph[row + 1] & (1 << (col + 1)),
-            glyph[row + 2] & (1 << col),
-            glyph[row + 2] & (1 << (col + 1))
+            row_bits(glyph, row) & (1 << col),
+            row_bits(glyph, row) & (1 << (col + 1)),
+            row_bits(glyph, row + 1) & (1 << col),
+            row_bits(glyph, row + 1) & (1 << (col + 1)),
+            row_bits(glyph, row + 2) & (1 << col),
+            row_bits(glyph, row + 2) & (1 << (col + 1))
           )
         when :quarter_height
           octant_symbol(
-            glyph[row] & (1 << col),
-            glyph[row] & (1 << (col + 1)),
-            glyph[row + 1] & (1 << col),
-            glyph[row + 1] & (1 << (col + 1)),
-            glyph[row + 2] & (1 << col),
-            glyph[row + 2] & (1 << (col + 1)),
-            glyph[row + 3] & (1 << col),
-            glyph[row + 3] & (1 << (col + 1))
+            row_bits(glyph, row) & (1 << col),
+            row_bits(glyph, row) & (1 << (col + 1)),
+            row_bits(glyph, row + 1) & (1 << col),
+            row_bits(glyph, row + 1) & (1 << (col + 1)),
+            row_bits(glyph, row + 2) & (1 << col),
+            row_bits(glyph, row + 2) & (1 << (col + 1)),
+            row_bits(glyph, row + 3) & (1 << col),
+            row_bits(glyph, row + 3) & (1 << (col + 1))
           )
         when :octant
           octant_symbol(
-            glyph[row] & (1 << col),
-            glyph[row] & (1 << (col + 1)),
-            glyph[row + 1] & (1 << col),
-            glyph[row + 1] & (1 << (col + 1)),
-            glyph[row + 2] & (1 << col),
-            glyph[row + 2] & (1 << (col + 1)),
-            glyph[row + 3] & (1 << col),
-            glyph[row + 3] & (1 << (col + 1))
+            row_bits(glyph, row) & (1 << col),
+            row_bits(glyph, row) & (1 << (col + 1)),
+            row_bits(glyph, row + 1) & (1 << col),
+            row_bits(glyph, row + 1) & (1 << (col + 1)),
+            row_bits(glyph, row + 2) & (1 << col),
+            row_bits(glyph, row + 2) & (1 << (col + 1)),
+            row_bits(glyph, row + 3) & (1 << col),
+            row_bits(glyph, row + 3) & (1 << (col + 1))
           )
         end
       end
@@ -243,6 +243,12 @@ module Ratatui
 
       def bit(value)
         value.zero? ? 0 : 1
+      end
+
+      # The bits of a row of the glyph. A row that the glyph does not have is
+      # empty.
+      def row_bits(glyph, row)
+        glyph[row] || 0
       end
     end
   end

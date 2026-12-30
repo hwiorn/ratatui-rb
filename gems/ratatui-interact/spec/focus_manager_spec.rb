@@ -127,3 +127,41 @@ RSpec.describe Ratatui::Interact::FocusManager do
     expect(focus.length).to eq(1)
   end
 end
+
+# The third review of the extension gems found the identity of the components.
+RSpec.describe "Ratatui::Interact::FocusManager identity" do
+  # Two components with the same value.
+  Component = Struct.new(:name)
+
+  it "registers two components with the same value" do
+    focus = Ratatui::Interact::FocusManager.new
+    first = Component.new("a")
+    second = Component.new("a")
+    expect(focus.register(first)).to be(true)
+    expect(focus.register(second)).to be(true)
+    expect(focus.length).to eq(2)
+  end
+
+  it "gives the key to the component that has the focus" do
+    focus = Ratatui::Interact::FocusManager.new
+    first = Component.new("a")
+    second = Component.new("a")
+    focus.register(first)
+    focus.register(second)
+    focus.focus(second)
+    expect(focus.current).to be(second)
+    expect(focus.focused?(second)).to be(true)
+    expect(focus.focused?(first)).to be(false)
+  end
+
+  it "removes one of two components with the same value" do
+    focus = Ratatui::Interact::FocusManager.new
+    first = Component.new("a")
+    second = Component.new("a")
+    focus.register(first)
+    focus.register(second)
+    expect(focus.remove(first)).to be(true)
+    expect(focus.length).to eq(1)
+    expect(focus.elements.first).to be(second)
+  end
+end

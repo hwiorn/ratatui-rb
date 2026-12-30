@@ -2,6 +2,7 @@
 
 require "ratatui"
 require "ratatui/tui_widgets/version"
+require "ratatui/tui_widgets/display_width"
 
 module Ratatui
   module Widgets
@@ -52,7 +53,7 @@ module Ratatui
 
       # Where the popup sits in the area.
       def popup_area(area)
-        width = [lines.map { |line| line.chars.length }.max.to_i + 2, area.width].min
+        width = [lines.map { |line| DisplayWidth.width(line) }.max.to_i + 2, area.width].min
         height = [lines.length + 2, area.height].min
         x = area.x + (area.width - width) / 2
         y = area.y + (area.height - height) / 2
@@ -85,7 +86,7 @@ module Ratatui
         end
         return if @title.nil? || @title.empty?
 
-        title = @title.to_s.chars.first(rect.width - 2).join
+        title = DisplayWidth.fit(@title.to_s, rect.width - 2)
         target.set_string(rect.x + 1, rect.y, title, style)
       end
 
@@ -100,7 +101,7 @@ module Ratatui
           break if y >= rect.y + rect.height - 1
 
           # The text is cut at the border of the popup.
-          target.set_string(rect.x + 1, y, line.chars.first(inner_width).join, style)
+          target.set_string(rect.x + 1, y, DisplayWidth.fit(line, inner_width), style)
         end
       end
     end

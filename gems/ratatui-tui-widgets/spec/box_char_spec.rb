@@ -43,3 +43,18 @@ RSpec.describe Ratatui::Widgets::BoxChar do
     expect(buffer.cell(1, 1).symbol).to eq("╱")
   end
 end
+
+# The third review of the extension gems found the keys of the table.
+RSpec.describe "Ratatui::Widgets::BoxChar keys" do
+  it "draws the art of a quote" do
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 4, 3))
+    Ratatui::Widgets::BoxChar.new("\x27").render(buffer, Ratatui::Rect.new(0, 0, 4, 3))
+    expect(buffer.cell(0, 0).symbol).to eq("╭")
+  end
+
+  it "draws the art of a backslash" do
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 4, 4))
+    Ratatui::Widgets::BoxChar.new("\\\\").render(buffer, Ratatui::Rect.new(0, 0, 4, 4))
+    expect(buffer.cell(0, 1).symbol).to eq("╲")
+  end
+end

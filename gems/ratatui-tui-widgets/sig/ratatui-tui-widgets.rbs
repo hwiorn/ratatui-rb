@@ -27,6 +27,15 @@ module Ratatui
       def render: (untyped target, Rect area) -> self
     end
 
+    module DisplayWidth
+      WIDE: Regexp
+      MARK: Regexp
+
+      def self.width: (String string) -> Integer
+      def self.char_width: (String character) -> Integer
+      def self.fit: (String string, Integer cells) -> String
+    end
+
     class BoxChar
       CHARS: Hash[String, String]
 

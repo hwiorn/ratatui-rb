@@ -20,7 +20,7 @@ module Ratatui
 
       # Adds a component. A component that is already known is ignored.
       def register(element)
-        return false if @elements.include?(element)
+        return false if index_of(element)
 
         @elements << element
         @current_index = 0 if @current_index.nil?
@@ -53,7 +53,7 @@ module Ratatui
 
       # Whether the component has the focus.
       def focused?(element)
-        !current.nil? && current == element
+        !current.nil? && current.equal?(element)
       end
 
       # Moves the focus to the next component.
@@ -80,7 +80,7 @@ module Ratatui
 
       # Gives the focus to a component that is known.
       def focus(element)
-        index = @elements.index(element)
+        index = index_of(element)
         return false if index.nil?
 
         @current_index = index
@@ -135,9 +135,15 @@ module Ratatui
         @elements.dup
       end
 
+      # The index of a component. Two components with the same value are two
+      # components, so they are told apart by their identity.
+      def index_of(element)
+        @elements.index { |known| known.equal?(element) }
+      end
+
       # Forgets a component.
       def remove(element)
-        index = @elements.index(element)
+        index = index_of(element)
         return false if index.nil?
 
         @elements.delete_at(index)

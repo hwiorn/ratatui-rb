@@ -88,3 +88,30 @@ RSpec.describe "Ratatui::Widgets::BigText edges" do
     expect(buffer.cell(0, 0).symbol).to eq(" ")
   end
 end
+
+# The third review of the extension gems found the pixel sizes of the glyph.
+RSpec.describe "Ratatui::Widgets::BigText pixel sizes" do
+  it "draws a letter with third height pixels" do
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 8, 3))
+    expect {
+      Ratatui::Widgets::BigText.new("A", pixel_size: :third_height)
+                    .render(buffer, Ratatui::Rect.new(0, 0, 8, 3))
+    }.not_to raise_error
+  end
+
+  it "draws a letter with sextant pixels" do
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 8, 3))
+    expect {
+      Ratatui::Widgets::BigText.new("A", pixel_size: :sextant)
+                    .render(buffer, Ratatui::Rect.new(0, 0, 8, 3))
+    }.not_to raise_error
+  end
+
+  it "draws a letter with octant pixels" do
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 8, 2))
+    expect {
+      Ratatui::Widgets::BigText.new("A", pixel_size: :octant)
+                    .render(buffer, Ratatui::Rect.new(0, 0, 8, 2))
+    }.not_to raise_error
+  end
+end
