@@ -1,0 +1,16 @@
+module Ratatui
+  class Spinner
+    FRAMES: Hash[Symbol, Array[String]]
+
+    attr_reader style: Style?
+    attr_reader name: Symbol
+    attr_reader tick: Integer
+
+    def self.frames: (Symbol name) -> Array[String]
+    def initialize: (?name: Symbol, ?style: Style?, ?tick: Integer) -> void
+    def frames: () -> Array[String]
+    def symbol: () -> String
+    def tick!: () -> self
+    def render: (untyped target, Rect area) -> self
+  end
+end

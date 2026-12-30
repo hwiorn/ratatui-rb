@@ -1,0 +1,13 @@
+# frozen_string_literal: true
+
+source "https://rubygems.org"
+
+gemspec
+
+gem "rake", "~> 13.0"
+gem "rspec", "~> 3.13"
+gem "rbs", ">= 3.6", "< 5"
+
+# The core binding in this repository carries the frame seam. It is not
+# released yet, so development resolves it from the checkout.
+gem "ratatui-rb", path: "../.."
