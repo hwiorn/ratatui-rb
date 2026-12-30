@@ -10,13 +10,14 @@ This release carries three of the widgets of the collection, ported to Ruby:
 | `Ratatui::Widgets::Card` | `tui-cards` | Draws a playing card with the rank art and the four colour suit symbol |
 | `Ratatui::Widgets::Popup` | `tui-popup` | Draws a popup that sizes itself to its body and centers itself |
 | `Ratatui::Widgets::Equalizer` | `tui-equalizer` | Draws a vertical bar for every frequency band |
+| `Ratatui::Widgets::BoxChar` | `tui-box-text` | Draws one character with line drawing characters |
 
-The collection also holds `tui-big-text`, `tui-box-text`, `tui-prompts`,
-`tui-qrcode` and `tui-scrollview`. They are not in this release: the first two
-carry font art, the third is a prompt state machine, the fourth needs a QR
-encoder and the fifth scrolls a widget. `tui-bar-graph` and `tui-scrollbar`
-are left out because `ratatui-rb` already binds the `BarChart` and the
-`Scrollbar` of the core library.
+The collection also holds `tui-big-text`, `tui-prompts` and `tui-qrcode`, and
+`tui-scrollview` scrolls a widget. They are not in this release: `tui-big-text`
+carries a pixel font, `tui-prompts` is a prompt state machine, `tui-qrcode`
+needs a QR encoder and `tui-scrollview` scrolls a widget. `tui-bar-graph` and
+`tui-scrollbar` are left out because `ratatui-rb` already binds the
+`BarChart` and the `Scrollbar` of the core library.
 
 ## Installation
 

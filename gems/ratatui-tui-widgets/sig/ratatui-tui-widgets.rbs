@@ -4,6 +4,17 @@ module Ratatui
       VERSION: String
     end
 
+    class BoxChar
+      CHARS: Hash[String, String]
+
+      attr_reader char: String
+
+      def initialize: (String char) -> void
+      def art: () -> String
+      def key: () -> String
+      def render: (untyped target, Rect area) -> self
+    end
+
     class Card
       RANKS: Array[Symbol]
       SUITS: Array[Symbol]
