@@ -4,6 +4,29 @@ module Ratatui
       VERSION: String
     end
 
+    module BigTextFonts
+      GLYPHS: Hash[String, String]
+
+      def self.glyph: (String char) -> Array[Integer]?
+    end
+
+    class BigText
+      PIXELS_PER_CELL: Hash[Symbol, [Integer, Integer]]
+      QUADRANT_SYMBOLS: Array[String]
+      SEXTANT_SYMBOLS: Array[String]
+      OCTANT_SYMBOLS: Array[String]
+
+      attr_reader text: String
+      attr_accessor style: Style?
+      attr_accessor alignment: Symbol
+      attr_accessor pixel_size: Symbol
+
+      def initialize: (String text, ?style: Style?, ?alignment: Symbol, ?pixel_size: Symbol) -> void
+      def lines: () -> Array[String]
+      def pixels_per_cell: () -> [Integer, Integer]
+      def render: (untyped target, Rect area) -> self
+    end
+
     class BoxChar
       CHARS: Hash[String, String]
 

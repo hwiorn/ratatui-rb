@@ -11,13 +11,13 @@ This release carries three of the widgets of the collection, ported to Ruby:
 | `Ratatui::Widgets::Popup` | `tui-popup` | Draws a popup that sizes itself to its body and centers itself |
 | `Ratatui::Widgets::Equalizer` | `tui-equalizer` | Draws a vertical bar for every frequency band |
 | `Ratatui::Widgets::BoxChar` | `tui-box-text` | Draws one character with line drawing characters |
+| `Ratatui::Widgets::BigText` | `tui-big-text` | Draws text in a big 8x8 pixel font |
 
-The collection also holds `tui-big-text`, `tui-prompts` and `tui-qrcode`, and
-`tui-scrollview` scrolls a widget. They are not in this release: `tui-big-text`
-carries a pixel font, `tui-prompts` is a prompt state machine, `tui-qrcode`
-needs a QR encoder and `tui-scrollview` scrolls a widget. `tui-bar-graph` and
-`tui-scrollbar` are left out because `ratatui-rb` already binds the
-`BarChart` and the `Scrollbar` of the core library.
+The collection also holds `tui-prompts` and `tui-qrcode`, and `tui-scrollview`
+scrolls a widget. They are not in this release: `tui-prompts` is a prompt
+state machine, `tui-qrcode` needs a QR encoder and `tui-scrollview` scrolls a
+widget. `tui-bar-graph` and `tui-scrollbar` are left out because `ratatui-rb`
+already binds the `BarChart` and the `Scrollbar` of the core library.
 
 ## Installation
 
@@ -58,6 +58,10 @@ buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 14, 9))
 Ratatui::Widgets::Card.new(rank: :ace, suit: :spades).render(buffer, buffer.area)
 buffer.cell(0, 0).symbol # => "╭"
 ```
+
+The pixel glyphs of `BigText` come from the font8x8 crate. Its license and the
+license of the tui-widgets collection are in
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 ## License
 

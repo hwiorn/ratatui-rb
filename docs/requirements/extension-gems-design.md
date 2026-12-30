@@ -30,7 +30,7 @@ Seam은 Ruby 수준에서 낸다. `Frame#set_cell`, `Frame#set_string`, `Frame#c
 |-----------|------|------|------|------|
 | ratatui-spinner | 0.4.18 | 순수 Ruby | 구현 완료 | 프레임 로직만 있음. `publish=false`라 vendored 소스 기준 |
 | ratatui-textarea | 0.9.5 | 순수 Ruby | 구현 완료 | 편집 상태기계. `ratatui-core 0.1.1`/`ratatui-widgets 0.3.1`로 현재 lock과 정확히 일치 |
-| tui-widgets | 0.7.12 | 순수 Ruby | 구현 완료(3/11) | `tui-scrollbar`/`tui-bar-graph`는 이미 바인딩된 core `Scrollbar`/`BarChart`와 중복이므로 제외. 나머지 8개는 뒤이은다 |
+| tui-widgets | 0.7.12 | 순수 Ruby | 구현 완료(5/11) | `tui-scrollbar`/`tui-bar-graph`는 이미 바인딩된 core `Scrollbar`/`BarChart`와 중복이므로 제외. 나머지 8개는 뒤이은다 |
 | ratatui-interact | 0.5.4 | 순수 Ruby | 구현 완료(계층) | focus/mouse 상태기계. optional `arboard`(X11/Wayland)는 기본 off |
 | tachyonfx | 0.25.3 | native | 설계 완료, 구현 보류 | 전체 버퍼 연산이라 처리량이 핵심. `ratatui-core ^0.1.2`라 lock bump 필요 |
 | ratatui-image | 13.0.0-rc.4 | native | 설계 완료, 구현 보류 | kitty/sixel 프로토콜과 이미지 디코딩. default codec 전체가 222MB 컴파일 코드 → png/jpeg만 켠다 |
@@ -102,7 +102,7 @@ native gem은 두 `.so` 사이에 Rust 타입을 공유할 수 없다. 따라서
 | 1 | `ratatui-rb` 0.6.0: seam 추가 (`Frame#set_cell`, `Frame#set_string`, `Frame#content`) | 완료 | `19b2829` |
 | 2 | `gems/ratatui-spinner` — seam 검증용 최소 gem | 완료 | `2f1a34f` |
 | 3 | `gems/ratatui-textarea` | 완료 | `5110b10` |
-| 4 | `gems/ratatui-tui-widgets` (Card/Popup/Equalizer) | 완료 | `2a7e296` |
+| 4 | `gems/ratatui-tui-widgets` (Card/Popup/Equalizer/BoxChar/BigText) | 완료 | `2a7e296`, `b4eec0b` |
 | 5 | `gems/ratatui-interact` (focus/mouse 계층) | 완료 | `85d8fbb` |
 | 6 | `gems/ratatui-tachyonfx` (native) | 설계 완료, 구현 보류 | - |
 | 7 | `gems/ratatui-image` (native) | 설계 완료, 구현 보류 | - |
@@ -125,7 +125,7 @@ seam은 `spec/extension_seam_spec.rb`가 쓰기와 읽기를 검증한다. 각 �
 
 - `gems/ratatui-spinner`: 6 examples
 - `gems/ratatui-textarea`: 32 examples
-- `gems/ratatui-tui-widgets`: 14 examples
+- `gems/ratatui-tui-widgets`: 28 examples
 - `gems/ratatui-interact`: 28 examples
 
 크기 측정은 `/workspaces/vtermrs-build/probes`의 cargo 프로브로 반복한다. 프로브 수치는 참고치이며 gem의 최종 크기 근거로 쓰지 않는다.
