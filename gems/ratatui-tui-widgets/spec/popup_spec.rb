@@ -1,0 +1,56 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+RSpec.describe Ratatui::Widgets::Popup do
+  let(:area) { Ratatui::Rect.new(0, 0, 20, 10) }
+
+  # The row and the column of the top left corner of the popup.
+  def corner(buffer)
+    (0...area.height).each do |y|
+      (0...area.width).each do |x|
+        return [x, y] if buffer.cell(x, y).symbol == "╭"
+      end
+    end
+    nil
+  end
+
+  it "centers the popup in the area" do
+    buffer = Ratatui::Buffer.empty(area)
+    described_class.new("hi").render(buffer, area)
+    x, y = corner(buffer)
+    expect([x, y]).to eq([8, 3])
+  end
+
+  it "draws the body inside the border" do
+    buffer = Ratatui::Buffer.empty(area)
+    described_class.new("hi").render(buffer, area)
+    x, y = corner(buffer)
+    expect(buffer.cell(x + 1, y + 1).symbol).to eq("h")
+    expect(buffer.cell(x + 2, y + 1).symbol).to eq("i")
+  end
+
+  it "draws a title on the top border" do
+    buffer = Ratatui::Buffer.empty(area)
+    popup = described_class.new("hi")
+    popup.title = "tui-popup"
+    popup.render(buffer, area)
+    x, y = corner(buffer)
+    expect(buffer.cell(x + 1, y).symbol).to eq("t")
+  end
+
+  it "clears the area under the popup" do
+    buffer = Ratatui::Buffer.empty(area)
+    buffer.set_string(0, 0, "XXXXXXXXXXXXXXXXXXXX", Ratatui::Style.new)
+    described_class.new("hi").render(buffer, area)
+    x, y = corner(buffer)
+    expect(buffer.cell(x + 1, y + 1).symbol).to eq("h")
+    expect(buffer.cell(x, y + 2).symbol).to eq("╰")
+  end
+
+  it "keeps the popup inside the area when it does not fit" do
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 4, 3))
+    described_class.new("a long body").render(buffer, Ratatui::Rect.new(0, 0, 4, 3))
+    expect(buffer.cell(0, 0).symbol).to eq("╭")
+  end
+end

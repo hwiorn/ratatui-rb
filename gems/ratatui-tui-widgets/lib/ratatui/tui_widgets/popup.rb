@@ -1,0 +1,99 @@
+# frozen_string_literal: true
+
+require "ratatui"
+require "ratatui/tui_widgets/version"
+
+module Ratatui
+  module Widgets
+    # A popup that sits in the middle of the area.
+    #
+    # The popup sizes itself to its body and centers itself in the area, the
+    # way the upstream tui-popup widget does.
+    class Popup
+      TOP_LEFT = "╭"
+      TOP_RIGHT = "╮"
+      BOTTOM_LEFT = "╰"
+      BOTTOM_RIGHT = "╯"
+      HORIZONTAL = "─"
+      VERTICAL = "│"
+
+      # The body of the popup.
+      attr_reader :body
+
+      # The title drawn on the top border.
+      attr_accessor :title
+
+      # The style of the popup.
+      attr_accessor :style
+
+      # The style of the border.
+      attr_accessor :border_style
+
+      def initialize(body)
+        @body = body.to_s
+        @title = nil
+        @style = nil
+        @border_style = nil
+      end
+
+      # The lines of the body.
+      def lines
+        @body.split("\n", -1)
+      end
+
+      # Draws the popup into a target at an area.
+      def render(target, area)
+        rect = popup_area(area)
+        clear(target, rect)
+        draw_border(target, rect)
+        draw_body(target, rect)
+        self
+      end
+
+      # Where the popup sits in the area.
+      def popup_area(area)
+        width = [lines.map { |line| line.chars.length }.max.to_i + 2, area.width].min
+        height = [lines.length + 2, area.height].min
+        x = area.x + (area.width - width) / 2
+        y = area.y + (area.height - height) / 2
+        Ratatui::Rect.new(x, y, width, height)
+      end
+
+      private
+
+      def clear(target, rect)
+        style = @style || Ratatui::Style.new
+        rect.height.times do |index|
+          target.set_string(rect.x, rect.y + index, " " * rect.width, style)
+        end
+      end
+
+      def draw_border(target, rect)
+        style = @border_style || @style || Ratatui::Style.new
+        top = TOP_LEFT + HORIZONTAL * (rect.width - 2) + TOP_RIGHT
+        bottom = BOTTOM_LEFT + HORIZONTAL * (rect.width - 2) + BOTTOM_RIGHT
+        target.set_string(rect.x, rect.y, top, style)
+        target.set_string(rect.x, rect.y + rect.height - 1, bottom, style)
+        rect.height.times do |index|
+          next if index.zero? || index == rect.height - 1
+
+          target.set_cell(rect.x, rect.y + index, Ratatui::Cell.new(VERTICAL).set_style(style))
+          target.set_cell(rect.x + rect.width - 1, rect.y + index, Ratatui::Cell.new(VERTICAL).set_style(style))
+        end
+        return if @title.nil? || @title.empty?
+
+        target.set_string(rect.x + 1, rect.y, @title.to_s, style)
+      end
+
+      def draw_body(target, rect)
+        style = @style || Ratatui::Style.new
+        lines.each_with_index do |line, index|
+          y = rect.y + 1 + index
+          break if y >= rect.y + rect.height - 1
+
+          target.set_string(rect.x + 1, y, line, style)
+        end
+      end
+    end
+  end
+end

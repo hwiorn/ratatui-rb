@@ -1,0 +1,48 @@
+module Ratatui
+  module Widgets
+    module TuiWidgets
+      VERSION: String
+    end
+
+    class Card
+      RANKS: Array[Symbol]
+      SUITS: Array[Symbol]
+      RANK_SYMBOLS: Hash[Symbol, String]
+      SUIT_SYMBOLS: Hash[Symbol, String]
+      SUIT_COLORS: Hash[Symbol, Symbol]
+      TEMPLATES: Hash[Symbol, String]
+
+      attr_reader rank: Symbol
+      attr_reader suit: Symbol
+
+      def initialize: (?rank: Symbol, ?suit: Symbol) -> void
+      def template: () -> String
+      def render: (untyped target, Rect area) -> self
+      def suit_symbol: () -> String
+      def suit_color: () -> Symbol
+    end
+
+    class Popup
+      attr_reader body: String
+      attr_accessor title: String?
+      attr_accessor style: Style?
+      attr_accessor border_style: Style?
+
+      def initialize: (String body) -> void
+      def lines: () -> Array[String]
+      def render: (untyped target, Rect area) -> self
+      def popup_area: (Rect area) -> Rect
+    end
+
+    class Equalizer
+      BAND_WIDTH: Integer
+      BAR: String
+
+      attr_reader bands: Array[untyped]
+      attr_reader brightness: Float
+
+      def initialize: (?bands: Array[untyped], ?brightness: Float) -> void
+      def render: (untyped target, Rect area) -> self
+    end
+  end
+end
