@@ -42,8 +42,7 @@ jobs:
         run: ruby script/check_crossterm.rb
       - run: gem build ratatui-rb.gemspec --strict
 
-  # The extension gems in gems/ are pure Ruby. They draw with the frame seam
-  # of the core, so the core extension has to be built before they run.
+  # Build the core seam first, then each optional extension in isolation.
   extension-gems:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -67,7 +66,10 @@ jobs:
             echo "== ${gem_dir}"
             cd "${gem_dir}"
             bundle install
-            bundle exec rspec -I ../../lib -I spec
+            if [ -d ext ]; then
+              CARGO_BUILD_JOBS=1 bundle exec rake compile
+            fi
+            bundle exec rspec -I ../../lib -I lib -I spec
             bundle exec rbs -I ../../sig -I sig validate
             gem build "$(basename "${gem_dir}").gemspec" --strict
             cd -
