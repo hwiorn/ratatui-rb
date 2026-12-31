@@ -2,6 +2,50 @@ module Ratatui
   module Interact
     VERSION: String
 
+    class Button
+      attr_reader label: String
+      attr_accessor disabled: bool
+      def initialize: (String label, ?disabled: bool) ?{ () -> untyped } -> void
+      def handle_key: (Hash[Symbol, untyped] event) -> bool
+      def handle_mouse: (Hash[Symbol, untyped] event) -> bool
+      def render: (untyped target, Rect area) -> self
+    end
+
+    class Checkbox < Button
+      def initialize: (String label, ?checked: bool, ?disabled: bool) ?{ (bool) -> untyped } -> void
+      def checked?: () -> bool
+    end
+
+    class Select
+      attr_reader selected: Integer?
+      def initialize: (Array[untyped] items) ?{ (untyped) -> untyped } -> void
+      def handle_key: (Hash[Symbol, untyped] event) -> bool
+      def render: (untyped target, Rect area) -> self
+    end
+
+    class ListPicker < Select
+      def render: (untyped target, Rect area) -> self
+    end
+
+    class TreeView
+      def initialize: (Array[Hash[Symbol, untyped]] nodes) -> void
+      def visible_labels: () -> Array[String]
+      def selected_label: () -> String?
+      def handle_key: (Hash[Symbol, untyped] event) -> bool
+      def render: (untyped target, Rect area) -> self
+    end
+
+    class Menu < ListPicker
+    end
+
+    class Dialog
+      attr_reader status: Symbol
+      attr_reader result: String?
+      def initialize: (String message, choices: Array[String]) -> void
+      def handle_key: (Hash[Symbol, untyped] event) -> bool
+      def render: (untyped target, Rect area) -> self
+    end
+
     class FocusManager
       def initialize: () -> void
       def register: (untyped element) -> bool
