@@ -11,8 +11,9 @@ Gem::Specification.new do |spec|
   spec.summary = "The tui-widgets collection for ratatui-rb"
   spec.description = <<~DESC
     ratatui-tui-widgets brings the tui-widgets collection to ratatui-rb: a
-    playing card, a popup that centers itself and an equalizer of frequency
-    bands. It is pure Ruby, so installing it needs no Rust toolchain.
+    playing card, popup, equalizer, box and pixel text, text prompt, QR code
+    and scrollable buffer. This extension is pure Ruby; the core dependency
+    has its own native build requirements.
   DESC
   spec.homepage = "https://github.com/hwiorn/ratatui-rb"
   spec.license = "MIT"
@@ -29,6 +30,8 @@ Gem::Specification.new do |spec|
 
   # The seam this gem draws with (Frame#set_cell) arrives in ratatui-rb 0.6.0.
   spec.add_dependency "ratatui-rb", "~> 0.6", ">= 0.6.0"
+
+  spec.add_dependency "rqrcode", "~> 2.2"
 
   spec.add_development_dependency "rake", "~> 13.0"
   spec.add_development_dependency "rspec", "~> 3.13"

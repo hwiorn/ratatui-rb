@@ -36,6 +36,37 @@ module Ratatui
       def self.fit: (String string, Integer cells) -> String
     end
 
+    class ScrollViewState
+      attr_accessor x: Integer
+      attr_accessor y: Integer
+      def initialize: (?x: Integer, ?y: Integer) -> void
+    end
+
+    class ScrollView
+      attr_reader buffer: Buffer
+      def initialize: (Integer width, Integer height) -> void
+      def render: (untyped target, Rect area, ?ScrollViewState state) -> self
+    end
+
+    class TextPrompt
+      attr_reader label: String
+      attr_reader cursor: Integer
+      attr_reader status: Symbol
+      def initialize: (String label, ?value: String) -> void
+      def value: () -> String
+      def reset: () -> self
+      def handle: (Hash[Symbol, untyped] event) -> bool
+      def render: (untyped target, Rect area) -> self
+    end
+
+    class QRCode
+      QUIET_ZONE: Integer
+      def initialize: (String text) -> void
+      def modules: () -> Array[Array[bool]]
+      def size: () -> Integer
+      def render: (untyped target, Rect area) -> self
+    end
+
     class BoxChar
       CHARS: Hash[String, String]
 

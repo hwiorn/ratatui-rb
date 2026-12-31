@@ -1,0 +1,7 @@
+# ScrollView requirements (RB39)
+default owned-content: view created with positive width and height → exposes an origin-based Buffer of that size; non-positive dimensions are rejected
+default bounded-viewport: render into any Rect with state → copies only the visible source cells including styles and does not change cells outside the Rect
+default scrolling: offsets are negative or beyond content → clamp to the available content minus viewport dimensions before rendering
+default empty-viewport: viewport has zero width or height → no target writes occur
+default frame-wiring: view is rendered directly during Terminal.test.draw → the visible cells reach the terminal without native dispatch changes
+default partial-glyph: wide glyph crosses the right viewport edge → render a styled blank instead of emitting a glyph outside the viewport

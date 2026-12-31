@@ -1,0 +1,5 @@
+# QRCode requirements (RB38)
+default encoding: UTF-8 text supplied → encode with maintained rqrcode library; expose a copied boolean module matrix
+default quiet-zone: rendered QR code → include a four-module light border, with black/white foreground and background independent of terminal theme
+default full-symbol: area cannot contain every module and quiet zone → raise ArgumentError before any writes, rather than emitting a truncated invalid symbol
+default bounds: sufficient nonzero-origin Rect supplied → render one cell per module only inside it, with real Frame integration

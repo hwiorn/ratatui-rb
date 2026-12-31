@@ -1,0 +1,5 @@
+# Prompt requirements (RB37)
+default text-edit: active text prompt receives press/repeat characters, paste, arrows, home/end, backspace/delete → edits at a grapheme cursor and reports consumption; release events do nothing
+default completion: Enter or Esc on active prompt → status becomes submitted or cancelled; subsequent edits do nothing until reset
+default reset: reset called → restores initial text and active status
+default rendering: explicit render into a Frame or Buffer Rect → bounded single-line label/value rendering, using the core Paragraph for display-width clipping; empty Rect does nothing
