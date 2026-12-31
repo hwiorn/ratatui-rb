@@ -10,7 +10,7 @@ use std::mem::{size_of, size_of_val};
 
 use magnus::{function, method, prelude::*, DataTypeFunctions, Error, IntoValue, RModule, Ruby, TypedData, Value};
 use rb_sys::tracking_allocator::ManuallyTracked;
-use ratatui::buffer::{Buffer, Cell};
+use ratatui::buffer::{Buffer, Cell, CellDiffOption};
 use ratatui::crossterm::terminal::MAX_SCREEN_CELLS;
 
 use crate::geometry::RRect;
@@ -95,6 +95,39 @@ impl RCell {
         let mut cell = rb_self.0.clone();
         cell.set_style(style_from_value(ruby, style)?);
         Ok(Self::from(cell))
+    }
+
+    fn with_diff_option(ruby: &Ruby, rb_self: &Self, name: String, width: i64) -> Result<Self, Error> {
+        let option = match name.as_str() {
+            "none" => CellDiffOption::None,
+            "skip" => CellDiffOption::Skip,
+            "always" => CellDiffOption::AlwaysUpdate,
+            "width" => {
+                let value = u16::try_from(width).ok().and_then(std::num::NonZeroU16::new)
+                    .ok_or_else(|| Error::new(ruby.exception_arg_error(), "forced width must be 1..65535"))?;
+                CellDiffOption::ForcedWidth(value)
+            }
+            _ => return Err(Error::new(ruby.exception_arg_error(), "unknown cell diff option")),
+        };
+        let mut cell = rb_self.0.clone();
+        cell.set_diff_option(option);
+        Ok(Self::from(cell))
+    }
+
+    fn diff_option(&self) -> String {
+        match self.0.diff_option {
+            CellDiffOption::None => "none",
+            CellDiffOption::Skip => "skip",
+            CellDiffOption::AlwaysUpdate => "always",
+            CellDiffOption::ForcedWidth(_) => "width",
+        }.to_owned()
+    }
+
+    fn diff_width(&self) -> u16 {
+        match self.0.diff_option {
+            CellDiffOption::ForcedWidth(width) => width.get(),
+            _ => 0,
+        }
     }
 
     fn inspect(&self) -> String {
@@ -271,6 +304,9 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     cell.define_method("set_fg", method!(RCell::set_fg, 1))?;
     cell.define_method("set_bg", method!(RCell::set_bg, 1))?;
     cell.define_method("set_style", method!(RCell::set_style, 1))?;
+    cell.define_method("with_diff_option", method!(RCell::with_diff_option, 2))?;
+    cell.define_method("diff_option", method!(RCell::diff_option, 0))?;
+    cell.define_method("diff_width", method!(RCell::diff_width, 0))?;
     cell.define_method("inspect", method!(RCell::inspect, 0))?;
 
     let buffer = module.define_class("Buffer", object)?;

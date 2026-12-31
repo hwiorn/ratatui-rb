@@ -172,6 +172,9 @@ module Ratatui
     def self.new: (String symbol) -> Cell
     def symbol: () -> String
     def style: () -> Style
+    def with_diff_option: (String name, Integer width) -> Cell
+    def diff_option: () -> String
+    def diff_width: () -> Integer
     def set_symbol: (String symbol) -> Cell
     def set_fg: (color color) -> Cell
     def set_bg: (color color) -> Cell

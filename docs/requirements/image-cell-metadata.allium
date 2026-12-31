@@ -1,0 +1,6 @@
+# Image cell metadata bridge
+ default cell-diff: immutable Cell.with_diff_option(name, width) called with none/skip/always/width → returns cloned Cell preserving symbol/style; width requires positive u16, unknown option rejected
+ default image-values: encoded protocol grid exported → symbol, RGB colors, diff option and optional Kitty delete sequence cross as JSON values only
+ default image-frame: ProtocolImage rendered into sufficient Rect → colors and diff metadata survive core Frame roundtrip; no automatic stdout writes or terminal queries
+ default cleanup: Kitty ProtocolImage.delete_sequence read → returns explicit upstream cleanup bytes; no implicit finalizer I/O
+ default boundaries: insufficient area → reject before target writes; zero or excessive dimensions and invalid image bytes remain bounded errors
