@@ -1,0 +1,14 @@
+module Ratatui
+  module Image
+    VERSION: String
+    def self.encode_packet: (String bytes, String protocol, Integer width, Integer height, Integer image_id) -> String
+    class ProtocolImage
+      attr_reader width: Integer
+      attr_reader height: Integer
+      def initialize: (String bytes, protocol: String, width: Integer, height: Integer, ?image_id: Integer) -> void
+      def delete_sequence: () -> String?
+      def render: (untyped target, untyped area) -> self
+    end
+    def self.encode: (String bytes, String protocol, Integer width, Integer height, Integer image_id) -> Array[String]
+  end
+end

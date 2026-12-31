@@ -1,0 +1,5 @@
+# Image encoder value bridge (RB42 initial slice)
+default input: PNG/JPEG bytes and explicit kitty/sixel protocol with positive cell dimensions → upstream ratatui-image encodes using no terminal capability queries and no terminal writes
+default output: encoding returns a plain array of cell symbol strings, row-major, including protocol payload; no Rust types cross shared-object boundaries
+default limits: input exceeds 16MiB, decoded pixels exceed 4000000, or output grid exceeds 100000 cells → reject before excessive allocation
+default format: unsupported image format or invalid input bytes → ArgumentError, never panic

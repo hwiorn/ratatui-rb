@@ -1,0 +1,84 @@
+# frozen_string_literal: true
+require "base64"
+require "ratatui/image"
+
+RSpec.describe Ratatui::Image do
+  let(:png) { Base64.decode64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC") }
+
+  it "encodes sixel with the upstream encoder" do
+    cells = described_class.encode(png, "sixel", 2, 2, 1)
+    expect(cells.length).to eq(4)
+    expect(cells.join).to include("\eP")
+  end
+
+  it "encodes kitty without writing to the terminal" do
+    cells = described_class.encode(png, "kitty", 2, 2, 1)
+    expect(cells.length).to eq(4)
+    expect(cells.join).to include("\e_G")
+  end
+
+  it "rejects invalid bytes and dimensions" do
+    expect { described_class.encode("invalid", "sixel", 2, 2, 1) }.to raise_error(ArgumentError)
+    expect { described_class.encode(png, "unknown", 2, 2, 1) }.to raise_error(ArgumentError)
+    expect { described_class.encode(png, "sixel", 0, 2, 1) }.to raise_error(ArgumentError)
+  end
+  it "rejects oversized input, grid and invalid kitty id" do
+    expect { described_class.encode("x" * (16 * 1024 * 1024 + 1), "sixel", 2, 2, 1) }.to raise_error(ArgumentError)
+    expect { described_class.encode(png, "sixel", 1000, 1000, 1) }.to raise_error(ArgumentError)
+    expect { described_class.encode(png, "kitty", 2, 2, 0) }.to raise_error(ArgumentError)
+  end
+  it "exports protocol metadata and Kitty cleanup as plain JSON" do
+    require "json"
+    packet = JSON.parse(described_class.encode_packet(png, "kitty", 2, 2, 17))
+    expect(packet.fetch("cells").length).to eq(4)
+    expect(packet.fetch("cells").any? { |cell| cell.fetch("diff") == "width" }).to be(true)
+    expect(packet.fetch("delete")).to include("a=d", "i=17")
+  end
+
+  it "renders Kitty metadata into a real core Frame" do
+    require "ratatui"
+    image = Ratatui::Image::ProtocolImage.new(png, protocol: "kitty", width: 2, height: 2, image_id: 17)
+    terminal = Ratatui::Terminal.test(4, 3)
+    terminal.draw do |frame|
+      image.render(frame, Ratatui::Rect.new(1, 1, 2, 2))
+      cell = frame.cell(1, 1)
+      expect(cell.diff_option).to eq("width")
+      expect(cell.diff_width).to eq(1)
+      expect(cell.symbol).to include("\e_G")
+    end
+    expect(image.delete_sequence).to include("i=17")
+  end
+
+  it "rejects undersized viewport before writes" do
+    require "ratatui"
+    image = Ratatui::Image::ProtocolImage.new(png, protocol: "sixel", width: 2, height: 2)
+    target = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 3, 3), Ratatui::Cell.new("#"))
+    expect { image.render(target, Ratatui::Rect.new(0, 0, 1, 1)) }.to raise_error(ArgumentError)
+    expect(target.lines).to eq(Array.new(3, "###"))
+  end
+  it "preserves Sixel forced width and covered-cell skip metadata" do
+    require "ratatui"
+    image = Ratatui::Image::ProtocolImage.new(png, protocol: "sixel", width: 2, height: 2)
+    terminal = Ratatui::Terminal.test(2, 2)
+    terminal.draw do |frame|
+      image.render(frame, frame.area)
+      expect(frame.cell(0, 0).diff_option).to eq("width")
+      expect(frame.cell(0, 0).symbol).to include("\eP")
+      [[1, 0], [0, 1], [1, 1]].each do |x, y|
+        expect(frame.cell(x, y).diff_option).to eq("skip")
+      end
+    end
+    expect(image.delete_sequence).to be_nil
+  end
+
+  it "retains the full Kitty image ID in foreground RGB" do
+    require "ratatui"
+    require "json"
+    packet = JSON.parse(described_class.encode_packet(png, "kitty", 2, 2, 0x010203))
+    expect(packet.fetch("cells").first.fetch("fg")).to eq([1, 2, 3])
+    image = Ratatui::Image::ProtocolImage.new(png, protocol: "kitty", width: 2, height: 2, image_id: 0x010203)
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 2, 2))
+    image.render(buffer, buffer.area)
+    expect(buffer.cell(0, 0).style.fg).to eq(Ratatui::Color.rgb(1, 2, 3))
+  end
+end
