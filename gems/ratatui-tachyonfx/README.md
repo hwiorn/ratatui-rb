@@ -20,3 +20,8 @@ headers. The gem-local Cargo workspace does not require the monorepo root.
 The extension builds with `cargo build --release` in
 `ext/ratatui_tachyonfx`; use normal RubyGems installation for packaged builds.
 Licensed MIT. Uses tachyonfx (MIT) as a linked dependency.
+
+Each render uses current target foregrounds as its source. Redraw original
+source content before every application, including backward time seeks.
+Repeated application to faded cells compounds the fade. This object does
+not retain original colors. Times must fit unsigned 32-bit milliseconds.

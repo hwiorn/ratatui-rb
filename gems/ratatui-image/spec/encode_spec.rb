@@ -81,4 +81,19 @@ RSpec.describe Ratatui::Image do
     image.render(buffer, buffer.area)
     expect(buffer.cell(0, 0).style.fg).to eq(Ratatui::Color.rgb(1, 2, 3))
   end
+  it "rejects destinations outside the target before any writes" do
+    require "ratatui"
+    image = Ratatui::Image::ProtocolImage.new(png, protocol: "kitty", width: 2, height: 2, image_id: 19)
+    target = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 2, 2), Ratatui::Cell.new("#"))
+    expect { image.render(target, Ratatui::Rect.new(1, 0, 2, 2)) }.to raise_error(ArgumentError)
+    expect(target.lines).to eq(["##", "##"])
+  end
+
+  it "accepts exact-fit placement on a nonzero-origin buffer" do
+    require "ratatui"
+    image = Ratatui::Image::ProtocolImage.new(png, protocol: "sixel", width: 2, height: 2)
+    target = Ratatui::Buffer.empty(Ratatui::Rect.new(3, 4, 2, 2))
+    image.render(target, target.area)
+    expect(target.cell(3, 4).diff_width).to eq(1)
+  end
 end

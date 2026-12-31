@@ -4,3 +4,4 @@
  default image-frame: ProtocolImage rendered into sufficient Rect → colors and diff metadata survive core Frame roundtrip; no automatic stdout writes or terminal queries
  default cleanup: Kitty ProtocolImage.delete_sequence read → returns explicit upstream cleanup bytes; no implicit finalizer I/O
  default boundaries: insufficient area → reject before target writes; zero or excessive dimensions and invalid image bytes remain bounded errors
+default target-bounds: destination footprint is outside the target area → reject before any target write, preserving existing cells

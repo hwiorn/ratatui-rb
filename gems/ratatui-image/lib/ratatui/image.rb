@@ -34,6 +34,12 @@ module Ratatui
         if area.width < width || area.height < height
           raise ArgumentError, "image requires at least #{width} by #{height} cells"
         end
+        bounds = target.area
+        if area.x < bounds.x || area.y < bounds.y ||
+           area.x + width > bounds.x + bounds.width ||
+           area.y + height > bounds.y + bounds.height
+          raise ArgumentError, "image destination is outside the target area"
+        end
         @cells.each_with_index do |cell, index|
           target.set_cell(area.x + index % width, area.y + index / width, cell)
         end
