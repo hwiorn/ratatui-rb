@@ -1,0 +1,5 @@
+# Tachyonfx value bridge (RB41)
+default value-boundary: effect input consists of text rows, RGB colors and timing integers → no core TypedData or Rust pointers cross shared-object boundaries
+default fade: fade_to foreground is processed for elapsed_ms of duration_ms by tachyonfx → returned RGB grid reflects the upstream effect at that elapsed time
+default bounds: dimensions exceed 65535 cells per axis or total grid exceeds 1000000 cells, or timing is invalid → reject before allocation
+default application: Ruby wrapper receives Frame/Buffer and Rect → exports symbols, computes the effect through the native bridge and writes colors within the Rect without changing symbols

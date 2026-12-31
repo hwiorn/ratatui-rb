@@ -1,0 +1,22 @@
+# ratatui-tachyonfx
+
+Initial native binding to tachyonfx 0.25.3. This release implements only a
+stateless foreground FadeTo, not the complete upstream effect catalog.
+
+```ruby
+require "ratatui/tachyonfx"
+effect = Ratatui::Tachyonfx::FadeTo.new([255, 0, 0], duration_ms: 1000)
+# Inside a draw block, after drawing RGB-colored content:
+effect.render(frame, frame.area, elapsed_ms: 500)
+```
+
+The bridge accepts rows, RGB arrays and timing integers. No core native types
+cross the shared-object boundary. RGB foreground and a small named-color
+subset are supported; unsupported colors raise ArgumentError before writes.
+The effect is recreated at absolute elapsed time. Input grids are limited to
+one million cells. Source installation requires Rust and Ruby development
+headers. The gem-local Cargo workspace does not require the monorepo root.
+
+The extension builds with `cargo build --release` in
+`ext/ratatui_tachyonfx`; use normal RubyGems installation for packaged builds.
+Licensed MIT. Uses tachyonfx (MIT) as a linked dependency.

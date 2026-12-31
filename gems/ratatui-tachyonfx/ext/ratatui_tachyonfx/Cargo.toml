@@ -1,0 +1,20 @@
+[package]
+name = "ratatui_tachyonfx"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+magnus = "0.9.4"
+rb-sys = { version = "0.9.128", features = ["stable-api-compiled-fallback"] }
+tachyonfx = { version = "=0.25.3", default-features = false, features = ["std"] }
+ratatui-core = { version = "0.1.2", default-features = false, features = ["std"] }
+
+[profile.release]
+debug = 0

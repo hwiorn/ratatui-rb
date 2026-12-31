@@ -1,0 +1,11 @@
+# frozen_string_literal: true
+require "rake"
+require "rbconfig"
+require "fileutils"
+task :compile do
+  Dir.chdir("ext/ratatui_tachyonfx") do
+    sh RbConfig.ruby, "extconf.rb"
+    sh "make", "-j1"
+    FileUtils.cp("ratatui_tachyonfx.#{RbConfig::CONFIG.fetch("DLEXT")}", "../../lib/ratatui/")
+  end
+end

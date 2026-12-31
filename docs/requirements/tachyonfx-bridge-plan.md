@@ -1,0 +1,8 @@
+# RB41 tachyonfx initial native slice
+Allium: `docs/requirements/tachyonfx-bridge.allium`
+
+Expose an initial FadeTo effect, not the whole tachyonfx effect catalog. Native stateless processing takes text rows, per-cell foreground RGB, destination RGB, duration and elapsed ms, recreates an effect at the requested elapsed time and returns RGB triples. Ruby adaptation snapshots symbols/styles and patches only RGB foreground through public set_cell. No native TypedData pointer sharing.
+
+Independent gem-local Cargo workspace permits source installation without the monorepo root or core Rust build artifacts. Exact dependency resolution is gem-local; it is not an ABI mechanism. No changes to core Cargo.lock are required for this value bridge.
+
+TDD: missing-native load error first, then final-color, initial-color, invalid dimensions/timing and real Frame application. Compile with a single cargo job on the neb instance; package/RBS/type checks follow. Installed binary size must be measured after building, not inferred from probes.

@@ -1,0 +1,6 @@
+source "https://rubygems.org"
+gemspec
+gem "ratatui-rb", path: "../.."
+gem "rspec", "~> 3.13"
+gem "rbs", ">= 3.6", "< 5"
+gem "rake", "~> 13.0"
