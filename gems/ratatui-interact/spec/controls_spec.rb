@@ -50,4 +50,34 @@ RSpec.describe "Interact controls" do
     terminal.draw { |frame| checkbox.render(frame, frame.area) }
     expect(terminal.line(0)).to eq("[x] Agree ")
   end
+  it "ignores unpaired releases and releases after a rejected press" do
+    checkbox = Ratatui::Interact::Checkbox.new("Agree")
+    up = { type: :mouse, action: :up, button: :left }
+    expect(checkbox.handle_mouse(up)).to be(false)
+    checkbox.handle_mouse(type: :mouse, action: :down, button: :right)
+    expect(checkbox.handle_mouse(up)).to be(false)
+    expect(checkbox.checked?).to be(false)
+    checkbox.disabled = true
+    checkbox.handle_mouse(type: :mouse, action: :down, button: :left)
+    checkbox.disabled = false
+    expect(checkbox.handle_mouse(up)).to be(false)
+  end
+
+  it "activates once per accepted press and release" do
+    count = 0
+    button = Ratatui::Interact::Button.new("OK") { count += 1 }
+    expect(button.handle_mouse(type: :mouse, action: :down, button: :left)).to be(true)
+    expect(button.handle_mouse(type: :mouse, action: :up, button: :left)).to be(true)
+    expect(button.handle_mouse(type: :mouse, action: :up, button: :left)).to be(false)
+    expect(count).to eq(1)
+  end
+
+  it "cancels an armed press when disabled" do
+    checkbox = Ratatui::Interact::Checkbox.new("Agree")
+    checkbox.handle_mouse(type: :mouse, action: :down, button: :left)
+    checkbox.disabled = true
+    checkbox.disabled = false
+    expect(checkbox.handle_mouse(type: :mouse, action: :up, button: :left)).to be(false)
+    expect(checkbox.checked?).to be(false)
+  end
 end

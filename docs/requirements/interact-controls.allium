@@ -1,9 +1,10 @@
 # Interact controls (RB40)
-default button: focused enabled Button receives Enter/Space press or left-button release → invokes callback once; release keys and disabled controls do nothing
-default checkbox: enabled Checkbox receives Space press or left-button release → toggles checked state and invokes callback with new bool
+default button: focused enabled Button receives Enter/Space press or left-button release following an accepted enabled left-button press → invokes callback once; release keys and disabled controls do nothing
+default checkbox: enabled Checkbox receives Space press or left-button release following an accepted enabled left-button press → toggles checked state and invokes callback with new bool
 default router-wiring: registered controls receive input via existing Router and MouseRouter → same state changes as direct handlers
 default render: explicit render(target, area) → uses bounded core Paragraph to show label/state, preserving surrounding cells; empty area does nothing
 default selection-list: Select or ListPicker receives up/down press → bounded selected index changes; Enter activates selected item; empty list never activates
 default tree: visible tree receives right/left press → expands/collapses current branch; up/down navigates visible nodes only; collapsed descendants are absent from rendering
 default menu: Menu uses bounded visible list selection and activates the selected action on Enter
 default dialog: active Dialog routes left/right among choices; Enter records result and locks; Esc cancels; bounded rendering shows the message and choices
+default mouse-pairing: standalone release, rejected press, or disabled-then-enabled control → no activation; accepted press/release activates once, capture may deliver release outside original area

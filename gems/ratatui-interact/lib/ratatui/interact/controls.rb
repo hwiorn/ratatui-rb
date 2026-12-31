@@ -7,12 +7,13 @@ module Ratatui
     # A label activated by keyboard or a routed left-button release.
     class Button
       attr_reader :label
-      attr_accessor :disabled
+      attr_reader :disabled
 
       def initialize(label, disabled: false, &callback)
         @label = label.to_s
         @disabled = disabled
         @callback = callback
+        @mouse_pressed = false
       end
 
       def handle_key(event)
@@ -24,12 +25,29 @@ module Ratatui
         true
       end
 
-      def handle_mouse(event)
-        return false if disabled || event[:type] != :mouse
-        return false unless event[:action] == :up && event[:button] == :left
+      def disabled=(value)
+        @disabled = value
+        @mouse_pressed = false if value
+      end
 
-        activate
-        true
+      def handle_mouse(event)
+        return false if event[:type] != :mouse
+        return false if disabled
+        return false unless event[:button] == :left
+
+        case event[:action]
+        when :down
+          @mouse_pressed = true
+          true
+        when :up
+          pressed = @mouse_pressed
+          @mouse_pressed = false
+          return false unless pressed
+
+          activate
+          true
+        else false
+        end
       end
 
       def render(target, area)
