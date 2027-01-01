@@ -84,4 +84,10 @@ RSpec.describe "Optional native binary packages" do
     expect(commands).to include("gem install rb_sys", "ruby -S rake compile")
   end
 
+  it "budgets both emulated native builds without removing ARM verification" do
+    require "yaml"
+    job = YAML.safe_load_file(".github/workflows/extension-native.yml").dig("jobs", "compile")
+    expect(job.fetch("timeout-minutes").to_s).to include("arm-linux-gnueabihf", "120")
+  end
+
 end
