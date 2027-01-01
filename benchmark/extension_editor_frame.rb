@@ -23,7 +23,23 @@ right = lambda do
     frame.set_cursor_position(*cursor)
   end
 end
-left.call; right.call
+counts = Hash.new(0)
+recorder = Module.new do
+  define_method(:set_string) do |*arguments|
+    counts[:set_string] += 1
+    super(*arguments)
+  end
+  define_method(:set_cell) do |*arguments|
+    counts[:set_cell] += 1
+    super(*arguments)
+  end
+end
+Ratatui::Frame.prepend(recorder)
+left.call
+left_calls = counts.dup
+counts.clear
+right.call
+right_calls = counts.dup
 raise "paint differs" unless a.lines == b.lines
 measure = lambda do |operation|
   5.times { operation.call }
@@ -37,5 +53,8 @@ measure = lambda do |operation|
   end
   { samples: samples, median_us: samples.map { |x| x[:us] }.sort[2], median_allocations: samples.map { |x| x[:allocations] }.sort[2] }
 end
-puts JSON.pretty_generate(ruby: RUBY_DESCRIPTION, equal_frame_output: true, textarea: measure.call(left), tlruby_adapter: measure.call(right))
+puts JSON.pretty_generate(ruby: RUBY_DESCRIPTION, textarea_revision: IO.popen(["git", "rev-parse", "HEAD"], &:read).strip,
+  tlruby_revision: ENV.fetch("TLRUBY_BENCH_REVISION", "unknown"), equal_frame_output: true,
+  per_frame_native_calls: { textarea: left_calls, tlruby_adapter: right_calls },
+  textarea: measure.call(left), tlruby_adapter: measure.call(right))
 a.close;b.close

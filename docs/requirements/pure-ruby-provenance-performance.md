@@ -91,3 +91,5 @@ Cached viewport cursor lookup now indexes visual ranges by logical row. A real e
 
 ## Fixed revision76c1185 measurements after ownership and cache review
 Exact source76c1185, same Ruby4.0.1/core0.6.1 and tlruby06492cf. Input-cycle us textarea/tlruby:1line4.54/3.40;100lines13.25/52.71;1000lines69.01/57.18. Frame painting sameASCIIoutput:30.20us/~66us. Raw `/tmp/extension-editor-76c1185.json` and `/tmp/extension-frame-76c1185.json`. Single-line and large-document editing still lose in this run; renderer improvement is not a blanket adoption recommendation. Later5db7592 adds a test only (equal-prefix reuse after an edit cycle), not a runtime change.
+
+Frame native-call probe: same 12-row ASCII output uses12 `Frame#set_string` calls and0 `set_cell` calls in both textarea and tlruby adapter. Ruby wrapper instrumentation is part of this run, so its timing is not mixed with earlier uninstrumented timings. This rules out a per-cell FFI explosion for this narrow unstyled path, not for styled/BigText/ScrollView paths.
