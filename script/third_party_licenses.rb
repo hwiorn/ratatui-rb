@@ -77,8 +77,8 @@ module ThirdPartyLicenses
     DEALINGS IN THE SOFTWARE.
   TEXT
 
-  def self.cargo(*arguments)
-    output, status = Open3.capture2("cargo", *arguments, "--locked", "--manifest-path", MANIFEST)
+  def self.cargo(*arguments, manifest: MANIFEST)
+    output, status = Open3.capture2("cargo", *arguments, "--locked", "--manifest-path", manifest)
     raise "cargo #{arguments.first} failed" unless status.success?
 
     output
@@ -87,15 +87,21 @@ module ThirdPartyLicenses
   # The name and version of every crate compiled into the extension on any
   # target. Build scripts, procedural macros and test dependencies only run
   # while the extension is built.
-  def self.linked
+  def self.linked(manifest: MANIFEST)
     crates = TARGETS.flat_map do |target|
-      cargo("tree", "--target", target, "--edges", "normal,no-proc-macro", "--prefix", "none", "--format", "{p}")
+      cargo("tree", "--target", target, "--edges", "normal,no-proc-macro", "--prefix", "none", "--format", "{p}", manifest: manifest)
         .scan(/^(\S+) v(\S+)/)
     end
-    crates.uniq.reject { |name, _| name == "ratatui_rb" }.sort
+    crates.uniq.reject { |name, _| %w[ratatui_rb ratatui_image_rb ratatui_tachyonfx].include?(name) }.sort
   end
 
   def self.texts(package)
+    if %w[base64-simd vsimd].include?(package.fetch("name"))
+      return [normalize(File.join(__dir__, "license-texts/Nugine-simd-MIT.txt"))]
+    end
+    if package.fetch("name") == "quantette"
+      return %w[LICENSE-MIT LICENSE-APACHE].map { |name| normalize(File.join(__dir__, "license-texts/quantette-#{name}.txt")) }
+    end
     directory = File.dirname(package.fetch("manifest_path"))
     names = Dir.children(directory).grep(NOTICE_FILE)
     names |= [package["license_file"]].compact
@@ -109,23 +115,22 @@ module ThirdPartyLicenses
     "#{text.delete_prefix("\uFEFF").gsub("\r\n", "\n").rstrip}\n"
   end
 
-  def self.render
-    packages = JSON.parse(cargo("metadata", "--format-version", "1")).fetch("packages")
+  def self.render(manifest: MANIFEST, project: "ratatui-rb", include_pi: true)
+    packages = JSON.parse(cargo("metadata", "--format-version", "1", manifest: manifest)).fetch("packages")
     by_crate = packages.to_h { |package| [package.values_at("name", "version"), package] }
     numbers = {}
     cite = ->(texts) { texts.map { |text| "[#{numbers[text] ||= numbers.size + 1}]" }.join(" ") }
-    crates = linked.map do |name, version|
+    crates = linked(manifest: manifest).map do |name, version|
       package = by_crate.fetch([name, version])
       texts = texts(package)
       texts = borrowed(name, packages) if texts.empty?
       licence = package.fetch("license") || "see the texts"
       "#{name} #{version}\n  licence: #{licence}\n  texts: #{cite.call(texts)}\n"
     end
-    others = [
-      "Pi, whose image resizing ext/ratatui_rb/src/image_data.rs adapts\n  licence: MIT\n  texts: #{cite.call([PI])}\n",
-      "The Rust standard library\n  licence: MIT OR Apache-2.0\n  texts: #{cite.call([RUST])}\n"
-    ]
-    document(crates, others, numbers)
+    others = []
+    others << "Pi, whose image resizing ext/ratatui_rb/src/image_data.rs adapts\n  licence: MIT\n  texts: #{cite.call([PI])}\n" if include_pi
+    others << "The Rust standard library\n  licence: MIT OR Apache-2.0\n  texts: #{cite.call([RUST])}\n"
+    document(crates, others, numbers, project: project)
   end
 
   def self.borrowed(name, packages)
@@ -136,11 +141,11 @@ module ThirdPartyLicenses
     texts || raise("#{lender} ships no licence file for #{name}")
   end
 
-  def self.document(crates, others, numbers)
+  def self.document(crates, others, numbers, project: "ratatui-rb")
     <<~HEADER + crates.join("\n") + "\n== Other code ==\n\n" + others.join("\n") + "\n== Texts ==\n" +
-      Third-party notices for ratatui-rb
+      Third-party notices for #{project}
 
-      ratatui-rb is under the MIT License (see LICENSE). The native gems also hold
+      #{project} is under the MIT License (see LICENSE). The native gems also hold
       compiled code of the projects below, each under its own licence. Where a
       project offers a choice of licences, any one of them may be chosen. A crate
       may be listed here and be part of some platforms' gems only.

@@ -1,0 +1,65 @@
+# frozen_string_literal: true
+require "spec_helper"
+require "tmpdir"
+require "fileutils"
+require "rubygems/package"
+
+RSpec.describe "Optional native binary packages" do
+  it "requires every ABI and preserves runtime dependencies without installer compilation" do
+    require_relative "../script/extension_native"
+    %w[image tachyonfx].each do |name|
+      Dir.mktmpdir do |dir|
+        root = File.expand_path("gems/ratatui-#{name}")
+        FileUtils.cp_r("#{root}/.", dir)
+        Dir.chdir(dir) do
+          expect { ExtensionNative.package(name, "x86_64-linux-gnu", "native") }.to raise_error(ArgumentError, /missing/)
+          Native.abis("x86_64-linux-gnu").each do |abi|
+            FileUtils.mkdir_p("native/#{abi}")
+            File.write("native/#{abi}/#{ExtensionNative.binary_name(name)}.so", "binary")
+          end
+          file = ExtensionNative.package(name, "x86_64-linux-gnu", "native")
+          package = Gem::Package.new(file)
+          spec = package.spec
+          expect(spec.platform).to eq(Gem::Platform.new("x86_64-linux-gnu"))
+          expect(spec.extensions).to eq([])
+          expect(spec.dependencies.map(&:name)).to include("ratatui-rb")
+          expect(spec.dependencies.map(&:name)).not_to include("rb_sys")
+          expect(package.contents).to include("LICENSE", "THIRD_PARTY_LICENSES", "sig/ratatui-#{name}.rbs", "lib/ratatui/#{ExtensionNative.binary_name(name)}.rb")
+          expect(package.contents.grep(%r{\Aext/})).to be_empty
+          Native.abis("x86_64-linux-gnu").each do |abi|
+            expect(package.contents).to include("lib/ratatui/#{abi}/#{ExtensionNative.binary_name(name)}.so")
+          end
+        end
+      end
+    end
+  end
+  it "builds and verifies the exact same platform/ABI roster as core before release" do
+    require "yaml"
+    core = YAML.safe_load_file(".github/workflows/native.yml").fetch("jobs")
+    jobs = YAML.safe_load_file(".github/workflows/extension-native.yml").fetch("jobs")
+    expect(jobs.fetch("compile").dig("strategy", "matrix")).to eq(core.fetch("compile").dig("strategy", "matrix"))
+    expect(jobs.fetch("verify").dig("strategy", "matrix")).to eq(core.fetch("verify").dig("strategy", "matrix"))
+    expect(jobs.fetch("package").dig("strategy", "matrix")).to eq(core.fetch("package").dig("strategy", "matrix"))
+    expect(jobs.fetch("verify").fetch("steps").filter_map { |step| step["run"] }.join).to include("verify_extension_native.rb")
+    expect(jobs.fetch("release").fetch("needs")).to match_array(%w[compile package verify])
+  end
+
+  it "ships notices for the actual linked upstream crates, without core-only Pi attribution" do
+    %w[image tachyonfx].each do |name|
+      text = File.read("gems/ratatui-#{name}/THIRD_PARTY_LICENSES")
+      expect(text).to start_with("Third-party notices for ratatui-#{name}")
+      expect(text).to include(name == "image" ? "ratatui-image " : "tachyonfx ")
+      expect(text).not_to include("Pi, whose image resizing")
+    end
+  end
+
+  it "uses explicit gem roots so artifact extraction preserves each package namespace" do
+    require "yaml"
+    jobs = YAML.safe_load_file(".github/workflows/extension-native.yml").fetch("jobs")
+    upload = jobs.fetch("compile").fetch("steps").find { |step| step["uses"].to_s.start_with?("actions/upload-artifact@") }
+    expect(upload.dig("with", "path")).to include("gems/ratatui-image/native", "gems/ratatui-tachyonfx/native")
+    expect(upload.dig("with", "path")).not_to include("ratatui-*")
+    expect(jobs.fetch("release").fetch("steps").none? { |step| step["run"].to_s.include?("gem push") }).to be(true)
+  end
+
+end

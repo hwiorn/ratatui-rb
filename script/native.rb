@@ -21,16 +21,16 @@ module Native
     end
   end
 
-  def self.split(platform)
+  def self.split(platform, binary_name: "ratatui_rb", library_name: "ratatui_rb", debug_root: "target/release")
     abort "unexpected platform: #{RUBY_PLATFORM}" unless PLATFORMS.include?(platform) &&
       Gem::Platform.new(platform) === Gem::Platform.local
     abi = RUBY_VERSION[/\A\d+\.\d+/]
     abort "unsupported Ruby" unless abis(platform).include?(abi)
-    name = "ratatui_rb.#{RbConfig::CONFIG.fetch('DLEXT')}"
+    name = "#{binary_name}.#{RbConfig::CONFIG.fetch('DLEXT')}"
     binary = "lib/ratatui/#{name}"
     FileUtils.mkdir_p(["symbols", "native/#{abi}"])
     if platform.end_with?("darwin")
-      debug = "target/release/libratatui_rb.dylib.dSYM"
+      debug = "#{debug_root}/lib#{library_name}.dylib.dSYM"
       FileUtils.cp_r(debug, "symbols")
       system("strip", "-S", binary, exception: true)
       uuids = IO.popen(["dwarfdump", "--uuid", binary, debug], &:read).scan(/UUID: (\S+)/)
