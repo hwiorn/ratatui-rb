@@ -4,7 +4,7 @@ require "ratatui/ratatui_tachyonfx"
 
 module Ratatui
   module Tachyonfx
-    VERSION = "0.1.0"
+    VERSION = "0.1.1"
 
     # A stateless foreground fade evaluated at an absolute elapsed time.
     class FadeTo

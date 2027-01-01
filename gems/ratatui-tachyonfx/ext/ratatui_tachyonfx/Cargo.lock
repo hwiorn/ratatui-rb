@@ -450,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "ratatui_tachyonfx"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "magnus",
  "ratatui-core",

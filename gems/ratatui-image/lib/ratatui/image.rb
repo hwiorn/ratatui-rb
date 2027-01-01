@@ -4,7 +4,7 @@ require "ratatui/ratatui_image_rb"
 
 module Ratatui
   module Image
-    VERSION = "0.1.0"
+    VERSION = "0.1.1"
 
     # Static image geometry. Explicitly obtain and emit delete_sequence when
     # discarding a Kitty image; no finalizer or constructor writes to a terminal.

@@ -95,4 +95,12 @@ RSpec.describe "Optional native binary packages" do
     expect(plan).to include("core0.6.2", "0.1.1", "not by relabeling 0.1.0")
   end
 
+  it "pins the follow-up core and changed extension release versions" do
+    require_relative "../lib/ratatui/version"
+    expect(Ratatui::VERSION).to eq("0.6.2")
+    %w[image tachyonfx textarea tui-widgets].each do |name|
+      expect(Gem::Specification.load("gems/ratatui-#{name}/ratatui-#{name}.gemspec").version.to_s).to eq("0.1.1")
+    end
+  end
+
 end

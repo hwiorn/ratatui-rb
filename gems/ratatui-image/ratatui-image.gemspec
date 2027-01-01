@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 Gem::Specification.new do |spec|
   spec.name = "ratatui-image"
-  spec.version = "0.1.0"
+  spec.version = "0.1.1"
   spec.authors = ["ratatui-rb contributors"]
   spec.summary = "Value-based ratatui-image protocol encoding"
   spec.description = "An initial native PNG/JPEG encoder binding for Kitty and Sixel, with an explicit value-based Frame renderer."

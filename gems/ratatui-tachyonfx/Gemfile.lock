@@ -1,13 +1,13 @@
 PATH
   remote: ../..
   specs:
-    ratatui-rb (0.6.1)
+    ratatui-rb (0.6.2)
       rb_sys (~> 0.9.97)
 
 PATH
   remote: .
   specs:
-    ratatui-tachyonfx (0.1.0)
+    ratatui-tachyonfx (0.1.1)
       ratatui-rb (~> 0.6)
       rb_sys (~> 0.9.128)
 
