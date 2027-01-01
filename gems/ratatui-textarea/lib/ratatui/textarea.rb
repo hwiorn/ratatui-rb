@@ -215,7 +215,7 @@ module Ratatui
     # Removes the whole text.
     def clear
       edit do
-        @lines = [""]
+        @lines.replace([""])
         @row = 0
         @col = 0
         @anchor = nil
@@ -535,7 +535,11 @@ module Ratatui
     end
 
     def restore(state)
-      @lines = @lines_escaped ? state[:lines].map(&:dup) : state[:lines].dup
+      if @lines_escaped
+        @lines.replace(state[:lines].map(&:dup))
+      else
+        @lines = state[:lines].dup
+      end
       @lines.each(&:freeze) unless @lines_escaped
       @owned_revision += 1 unless @lines_escaped
       @row = state[:row]

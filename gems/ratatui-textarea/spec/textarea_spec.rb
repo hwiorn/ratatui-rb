@@ -802,3 +802,20 @@ RSpec.describe "TextArea owned document snapshots" do
     expect { text.lines.first.replace("again") }.not_to raise_error
   end
 end
+
+RSpec.describe "TextArea retained document identity" do
+  it "keeps escaped arrays live through clear, undo and redo" do
+    text = Ratatui::TextArea.new(["ab"])
+    exposed = text.lines
+    text.insert_str("x")
+    text.undo
+    expect(exposed).to equal(text.lines)
+    expect(exposed).to eq(["ab"])
+    text.redo_edit
+    expect(exposed).to eq(["xab"])
+    text.clear
+    expect(exposed).to eq([""])
+    exposed.first.replace("changed")
+    expect(text.text).to eq("changed")
+  end
+end
