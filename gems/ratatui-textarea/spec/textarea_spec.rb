@@ -406,3 +406,34 @@ RSpec.describe "TextArea review boundaries" do
     expect(text.handle_key(type: :key, key: "e", modifiers: [:ctrl])).to be(false)
   end
 end
+
+RSpec.describe "TextArea layout reuse" do
+  it "reuses unchanged layouts but observes mutations through exposed lines" do
+    text = Ratatui::TextArea.new([+"abcdef"])
+    area = Ratatui::Rect.new(0, 0, 4, 2)
+    first = text.send(:visual_rows, area)
+    expect(text.send(:visual_rows, area)).to equal(first)
+    text.lines.first.replace("xyz")
+    expect(text.send(:visual_rows, area).map { |row| row[:text] }).to eq(["xyz"])
+    text.lines << "next"
+    expect(text.send(:visual_rows, area).size).to eq(2)
+    text.lines.reverse!
+    expect(text.send(:visual_rows, area).first[:text]).to eq("next")
+  end
+
+  it "invalidates layout for width, wrapping, gutters and undo" do
+    text = Ratatui::TextArea.new(["a bcdef"])
+    area = Ratatui::Rect.new(0, 0, 4, 3)
+    original = text.send(:visual_rows, area)
+    text.word_wrap = true
+    expect(text.send(:visual_rows, area)).not_to equal(original)
+    wrapped = text.send(:visual_rows, area)
+    text.line_numbers = true
+    expect(text.send(:visual_rows, area)).not_to equal(wrapped)
+    expect(text.send(:visual_rows, Ratatui::Rect.new(0, 0, 8, 3))).not_to equal(wrapped)
+    text.insert_str("z")
+    expect(text.send(:visual_rows, area).first[:text]).to start_with("z")
+    text.undo
+    expect(text.send(:visual_rows, area).first[:text]).to start_with("a")
+  end
+end

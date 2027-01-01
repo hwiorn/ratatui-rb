@@ -1,0 +1,44 @@
+# frozen_string_literal: true
+# Same Ruby/core, identical ASCII first-page output and cursor. Measures layout
+# only; no claim about editing parity, CJK semantics, terminal I/O or app FPS.
+require "json"
+require "ratatui/textarea"
+require "tlruby"
+require "tlruby/tui/editor"
+
+def sample(n)
+  5.times { yield }
+  values = 5.times.map do
+    GC.start
+    before = GC.stat(:total_allocated_objects)
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    n.times { yield }
+    { us: (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1_000_000 / n,
+      allocations: (GC.stat(:total_allocated_objects) - before).fdiv(n) }
+  end
+  { samples: values, median_us: values.map { |v| v[:us] }.sort[2], median_allocations: values.map { |v| v[:allocations] }.sort[2] }
+end
+
+width = 80
+height = 12
+area = Ratatui::Rect.new(0, 0, width, height)
+results = { ruby: RUBY_DESCRIPTION, core: Ratatui::VERSION, comparison: "ASCII unchanged first-page layout+cursor only", scenarios: {} }
+[1, 100, 1000].each do |count|
+  lines = Array.new(count) { |i| "line #{i}: " + "abcdef " * 5 }
+  textarea = Ratatui::TextArea.new(lines)
+  tlruby = TLRuby::TUI::Editor.new(lines.join("\n"))
+  tlruby.resize(width + 1, 40)
+  # Constructor inserts at the end; navigate through the public editor API.
+  (count * 3 + 2).times { tlruby.perform("tui.editor.cursorUp") }
+  tlruby.perform("tui.editor.cursorLineStart")
+  expected_rows = textarea.send(:visual_rows, area).first(height).map { |row| row[:text] }
+  actual_rows, actual_cursor = tlruby.window(height)
+  raise "outputs differ for #{count} lines" unless actual_rows == expected_rows && actual_cursor == textarea.cursor_position(area)
+  n = count == 1000 ? 100 : 500
+  results[:scenarios][count] = {
+    equal_output: true,
+    textarea: sample(n) { textarea.send(:visual_rows, area).first(height); textarea.cursor_position(area) },
+    tlruby: sample(n) { tlruby.window(height) }
+  }
+end
+puts JSON.pretty_generate(results)

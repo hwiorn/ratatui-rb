@@ -496,13 +496,22 @@ module Ratatui
 
     def visual_rows(area)
       width = text_width(area)
+      # lines is a public mutable array: compare against owned immutable text
+      # snapshots so replace/append/reorder cannot leave a stale cached layout.
+      if @layout_width == width && @layout_wrap == @word_wrap && @layout_lines == @lines
+        return @layout_rows
+      end
+
       rows = []
       @lines.each_with_index do |line, index|
         wrap_line(line, width).each_with_index do |piece, piece_index|
           rows << { text: piece[:text], row: index, start: piece[:start], end: piece[:end], first: piece_index.zero? }
         end
       end
-      rows
+      @layout_width = width
+      @layout_wrap = @word_wrap
+      @layout_lines = @lines.map { |line| line.dup.freeze }.freeze
+      @layout_rows = rows
     end
 
     # Splits a line into the pieces that are drawn one under the other.
@@ -514,9 +523,10 @@ module Ratatui
       if @word_wrap
         pieces = wrap_by_word(characters, width)
       else
+        start = 0
         characters.each_slice(width) do |slice|
-          start = pieces.sum { |piece| piece[:text].length }
           pieces << { text: slice.join, start: start, end: start + slice.length }
+          start += slice.length
         end
       end
       pieces = [{ text: "", start: 0, end: 0 }] if pieces.empty?

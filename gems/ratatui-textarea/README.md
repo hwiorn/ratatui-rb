@@ -2,6 +2,10 @@
 
 A multi line text editor for [ratatui-rb](https://github.com/hwiorn/ratatui-rb).
 
+This is an independent scoped Ruby implementation inspired by ratatui-textarea,
+not a binding to the upstream Rust editor or a verified behavior-equivalent port.
+Unicode layout and editing semantics differ; do not assume upstream API parity.
+
 The editor owns the text, the cursor and the selection; the application
 decides when the text changes and when it is drawn. It draws into anything
 that takes a cell: a frame during a draw block, or a buffer built for a test.

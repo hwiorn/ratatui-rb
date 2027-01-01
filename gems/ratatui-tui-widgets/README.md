@@ -3,7 +3,8 @@
 The [tui-widgets](https://github.com/ratatui/tui-widgets) collection for
 [ratatui-rb](https://github.com/hwiorn/ratatui-rb).
 
-This release carries eight of the widgets of the collection, ported to Ruby:
+This release provides eight scoped Ruby implementations inspired by the collection.
+It is not a source-equivalent binding or a verified full behavioral port:
 
 | Widget | Upstream crate | What it does |
 |--------|----------------|--------------|
