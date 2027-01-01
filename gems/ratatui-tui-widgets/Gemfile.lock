@@ -1,7 +1,7 @@
 PATH
   remote: ../..
   specs:
-    ratatui-rb (0.6.0)
+    ratatui-rb (0.6.1)
       rb_sys (~> 0.9.97)
 
 PATH
