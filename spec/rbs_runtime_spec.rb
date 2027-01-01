@@ -18,7 +18,10 @@ module RbsCoverage
   end
 
   def self.modules(owner)
-    nested = owner.constants.map { |name| owner.const_get(name) }.grep(Module)
+    # Optional gems may already be loaded in this process. Core signatures
+    # certify core-owned classes, not every module added under Ratatui.
+    nested = owner.constants(false).map { |name| owner.const_get(name) }.grep(Module)
+    nested.reject! { |inner| inner.name&.match?(/\A(?:Ratatui::TextArea|Ratatui::Widgets::(?:TuiWidgets|Card|Popup|Equalizer|BoxChar|BigText|BigTextFonts|DisplayWidth|QRCode|ScrollView|ScrollViewState|TextPrompt))\z/) }
     [owner, *nested.select { |inner| inner.name&.start_with?("#{owner.name}::") }.flat_map { |inner| modules(inner) }]
   end
 
@@ -73,6 +76,18 @@ RSpec.describe "RBS signatures" do
       RUBY
       lib = File.expand_path("../lib", __dir__)
       IO.popen([RbConfig.ruby, "-I", lib, "-e", script, directory], &:read)
+    end
+  end
+
+  it "keeps core signature coverage when optional gems are already loaded" do
+    paths = %w[ratatui-textarea ratatui-tui-widgets].map { |name| File.expand_path("../gems/#{name}/lib", __dir__) }
+    $LOAD_PATH.unshift(*paths)
+    begin
+      require "ratatui/textarea"
+      require "ratatui/tui_widgets"
+      expect(RbsCoverage.unsigned(File.dirname(signature_file))).to be_empty
+    ensure
+      paths.each { |path| $LOAD_PATH.delete(path) }
     end
   end
 
