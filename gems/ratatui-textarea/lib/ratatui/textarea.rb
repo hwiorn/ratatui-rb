@@ -472,7 +472,13 @@ module Ratatui
       before = snapshot
       @lines = @lines.dup unless @lines_escaped
       yield
-      @lines.each(&:freeze) unless @lines_escaped
+      unless @lines_escaped
+        # All existing strings are already owned/frozen. Only rows at the
+        # old and new cursor span can be replaced by an internal edit.
+        first = [before[:row], @row].min
+        last = [[before[:row], @row].max, @lines.length - 1].min
+        first.upto(last) { |index| @lines[index].freeze }
+      end
       content_changed = @lines != before[:lines]
       return unless content_changed || @row != before[:row] || @col != before[:col] || @anchor != before[:anchor]
 

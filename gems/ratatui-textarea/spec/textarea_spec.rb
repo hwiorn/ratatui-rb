@@ -840,3 +840,17 @@ RSpec.describe "TextArea equal-content viewport reuse" do
     expect(text.send(:viewport_rows, area)).to equal(first)
   end
 end
+
+RSpec.describe "TextArea immutable untouched rows" do
+  it "keeps historical rows isolated through every internal content edit" do
+    text = Ratatui::TextArea.new(["first", "middle", "last"])
+    text.move_cursor(:down)
+    text.insert_str("x\ny")
+    text.undo
+    expect(text.text).to eq("first\nmiddle\nlast")
+    text.redo_edit
+    text.clear
+    text.undo
+    expect(text.text).to eq("first\nx\nymiddle\nlast")
+  end
+end
