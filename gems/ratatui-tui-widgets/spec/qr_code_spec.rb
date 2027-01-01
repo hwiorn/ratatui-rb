@@ -51,7 +51,11 @@ RSpec.describe "QRCode" do
           row >= 4 && row < code.size - 4 && x >= 4 && x < code.size - 4 && code.modules[row - 4][x - 4]
         end
         expected = pixels[0] ? (pixels[1] ? "█" : "▀") : (pixels[1] ? "▄" : " ")
-        expect(target.cell(x, y).symbol).to eq(expected)
+        cell = target.cell(x, y)
+        expect(cell.symbol).to eq(expected)
+        # allium: default/quiet-zone — dark modules and padding keep contrast.
+        expect(cell.style.fg).to eq(Ratatui::Color.named(:black))
+        expect(cell.style.bg).to eq(Ratatui::Color.named(:white))
       end
     end
   end
