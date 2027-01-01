@@ -437,3 +437,14 @@ RSpec.describe "TextArea layout reuse" do
     expect(text.send(:visual_rows, area).first[:text]).to start_with("a")
   end
 end
+
+RSpec.describe "TextArea visible rendering" do
+  it "paints only the visible window while following a far-away cursor" do
+    text = Ratatui::TextArea.new(Array.new(1000) { |i| "row#{i}" })
+    text.move_cursor(:doc_end)
+    target = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 20, 3))
+    expect(text).to receive(:draw_row).exactly(3).times.and_call_original
+    text.render(target, target.area)
+    expect(target.lines.map(&:strip)).to eq(%w[row997 row998 row999])
+  end
+end

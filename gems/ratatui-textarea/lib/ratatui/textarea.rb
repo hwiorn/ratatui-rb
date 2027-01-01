@@ -348,11 +348,9 @@ module Ratatui
     def render(target, area)
       rows = visual_rows(area)
       scroll_to_cursor(rows, area.height)
-      rows.each_with_index do |row, index|
-        y = area.y + index - @scroll
-        next if y < area.y || y >= area.y + area.height
-
-        draw_row(target, area, row, y)
+      visible = [area.height, rows.length - @scroll].min
+      visible.times do |offset|
+        draw_row(target, area, rows[@scroll + offset], area.y + offset)
       end
       self
     end

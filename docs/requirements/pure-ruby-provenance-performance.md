@@ -30,3 +30,8 @@ Textarea previously recomputed every row in both render and cursor_position. A o
 Cold/edited/scroll/CJK equal-output comparisons; full grapheme/display-cell behavior matrix against pinned upstream; editing/undo and final Frame costs; allocation/FFI-call counters; native-vs-Ruby hot-path decision only after evidence. No recommendation to replace tlruby yet.
 
 An exploratory cold probe was rejected as a head-to-head result: tlruby construction places its cursor at the end, so the probe included O(rows) public navigation while textarea started at the beginning. Different setup work must not be attributed to renderer speed. Cold measurements will start only after equivalent state is established.
+
+## Equal-output Frame painting
+Ruby4.0.1, same published core0.6.1, 1000 short ASCII lines, 80x12, cursor at start, 5 warmed samples of100frames, real Terminal.test Frame, no terminal I/O. `benchmark/extension_editor_frame.rb` asserts final buffer rows match. tlruby adapter converts `Editor#window` rows to the same Frame via set_string, not tlruby's entire application rendering pipeline.
+
+Before visible-row iteration: textarea181us/17alloc vs adapter66.67us/83alloc. After removing the full-document render loop: textarea51.93us/16alloc vs adapter64.72us/83alloc. Reported as a narrow measured improvement, not app FPS or universal superiority. Raw JSON `/tmp/extension-editor-frame.json` and `...-visible.json` on neb. Still no cold/edited/CJK parity conclusion.
