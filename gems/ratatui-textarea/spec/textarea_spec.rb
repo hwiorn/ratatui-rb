@@ -553,3 +553,25 @@ RSpec.describe "TextArea Unicode insertion boundary" do
     expect(text.text).to eq("a")
   end
 end
+
+RSpec.describe "TextArea Unicode invariant probes" do
+  it "keeps cursor positions on grapheme boundaries through mixed edits and history" do
+    random = Random.new(42)
+    text = Ratatui::TextArea.new(["e\u0301界👩‍💻", "abc"])
+    actions = [:forward, :back, :up, :down, :head, :end, :doc_start, :doc_end]
+    200.times do
+      case random.rand(6)
+      when 0 then text.move_cursor(actions.sample(random: random))
+      when 1 then text.insert_str(["x", "\u0301", "界", "👩‍💻"].sample(random: random))
+      when 2 then text.delete_char
+      when 3 then text.delete_next_char
+      when 4 then text.undo
+      when 5 then text.redo_edit
+      end
+      row, col = text.cursor
+      boundaries = [0]
+      text.lines.fetch(row).scan(/\X/).each { |cluster| boundaries << boundaries.last + cluster.length }
+      expect(boundaries).to include(col)
+    end
+  end
+end
