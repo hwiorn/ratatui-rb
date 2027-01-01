@@ -13,6 +13,7 @@ module Ratatui
         require "rqrcode"
 
         raise ArgumentError, "QR text must be a String" unless text.is_a?(String)
+        raise ArgumentError, "QR text must have valid encoding" unless text.valid_encoding?
         raise ArgumentError, "unknown QR rendering mode" unless [:halfblocks, :cells].include?(mode)
         @mode = mode
         @modules = RQRCode::QRCode.new(text, level: :m).modules.map { |row| row.dup.freeze }.freeze

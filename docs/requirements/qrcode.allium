@@ -5,3 +5,4 @@ default full-symbol: area cannot contain every module and quiet zone → raise A
 default bounds: sufficient nonzero-origin Rect supplied → render two module rows per terminal cell by default, with explicit :cells compatibility mode only inside it, with real Frame integration
 default target-containment: QR footprint extends outside target → ArgumentError before any writes
 default encoder-errors: invalid or oversized text → ArgumentError
+default utf8-input: valid Korean UTF-8 input → reference encoder matrix parity; malformed text encoding → ArgumentError

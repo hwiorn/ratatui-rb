@@ -67,4 +67,14 @@ RSpec.describe "QRCode" do
     expect { Ratatui::Widgets::QRCode.new(nil) }.to raise_error(ArgumentError)
     expect { Ratatui::Widgets::QRCode.new("x" * 5000) }.to raise_error(ArgumentError)
   end
+  it "encodes Korean UTF-8 text with reference matrix parity" do
+    require "rqrcode"
+    text = "안녕하세요 QR 테스트"
+    expect(Ratatui::Widgets::QRCode.new(text).modules).to eq(RQRCode::QRCode.new(text, level: :m).modules)
+  end
+
+  it "rejects malformed UTF-8 instead of encoding invalid text" do
+    text = [255, 254].pack("C*").force_encoding(Encoding::UTF_8)
+    expect { Ratatui::Widgets::QRCode.new(text) }.to raise_error(ArgumentError)
+  end
 end
