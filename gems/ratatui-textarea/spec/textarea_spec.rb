@@ -867,3 +867,16 @@ RSpec.describe "TextArea internal snapshot string ownership" do
     end
   end
 end
+
+RSpec.describe "TextArea multiline literal paste" do
+  it "splices a large paste once and keeps exact undo and redo state" do
+    text = Ratatui::TextArea.new(["suffix"])
+    paste = Array.new(100) { "界e\u0301" * 20 }.join("\n")
+    text.insert_str(paste)
+    expect(text.text).to eq(paste + "suffix")
+    text.undo
+    expect(text.text).to eq("suffix")
+    text.redo_edit
+    expect(text.text).to eq(paste + "suffix")
+  end
+end
