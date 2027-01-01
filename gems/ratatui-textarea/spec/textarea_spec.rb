@@ -829,3 +829,14 @@ RSpec.describe "TextArea cleared derived cache" do
     expect(text.send(:viewport_rows, area).first[:text]).to eq("abc")
   end
 end
+
+RSpec.describe "TextArea equal-content viewport reuse" do
+  it "reuses rows after edits return owned text to identical contents" do
+    text = Ratatui::TextArea.new(["abc"])
+    area = Ratatui::Rect.new(0, 0, 4, 2)
+    first = text.send(:viewport_rows, area)
+    text.insert_str("x")
+    text.delete_char
+    expect(text.send(:viewport_rows, area)).to equal(first)
+  end
+end
