@@ -38,8 +38,23 @@ results = { ruby: RUBY_DESCRIPTION, core: Ratatui::VERSION, textarea_revision: r
   actual_rows, actual_cursor = tlruby.window(height)
   raise "outputs differ for #{count} lines" unless actual_rows == expected_rows && actual_cursor == textarea.cursor_position(area)
   n = count == 1000 ? 100 : 500
+  # Cold layout starts after construction and cursor alignment. Clear only
+  # derived caches, preserving identical editor state and all text.
+  cold_textarea = lambda do
+    textarea.instance_variable_set(:@layout_rows, nil)
+    textarea.instance_variable_set(:@layout_lines, nil)
+    textarea.send(:visual_rows, area).first(height)
+    textarea.cursor_position(area)
+  end
+  cold_tlruby = lambda do
+    tlruby.instance_variable_set(:@wrap_cache, {})
+    tlruby.instance_variable_set(:@last_window_key, nil)
+    tlruby.window(height)
+  end
   results[:scenarios][count] = {
     equal_output: true,
+    textarea_cold_layout: sample(20, &cold_textarea),
+    tlruby_cold_layout: sample(20, &cold_tlruby),
     textarea: sample(n) { textarea.send(:visual_rows, area).first(height); textarea.cursor_position(area) },
     tlruby: sample(n) { tlruby.window(height) },
     textarea_edited: sample(50) do
