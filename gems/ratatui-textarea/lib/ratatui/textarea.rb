@@ -120,7 +120,7 @@ module Ratatui
       edit(preserve_selection: @col.zero?) do
         if @col.positive?
           line = @lines[@row]
-          previous = line.ascii_only? ? @col - 1 : (grapheme_boundaries(line).reverse.find { |position| position < @col } || 0)
+          previous = line.ascii_only? && !line.include?("\r\n") ? @col - 1 : (grapheme_boundaries(line).reverse.find { |position| position < @col } || 0)
           @lines[@row] = line[0...previous].to_s + line[@col..].to_s
           @col = previous
         elsif @row.positive?

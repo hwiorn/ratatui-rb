@@ -709,3 +709,18 @@ RSpec.describe "TextArea navigation progress and viewport queries" do
     expect(text.cursor_position(area)).to eq([3, 1])
   end
 end
+
+RSpec.describe "TextArea ASCII grapheme exception" do
+  it "deletes embedded CRLF as one grapheme and restores it through history" do
+    text = Ratatui::TextArea.new(["\r\nx"])
+    text.move_cursor(:forward)
+    expect(text.cursor).to eq([0, 2])
+    text.delete_char
+    expect(text.text).to eq("x")
+    expect(text.cursor).to eq([0, 0])
+    text.undo
+    expect(text.text).to eq("\r\nx")
+    text.redo_edit
+    expect(text.text).to eq("x")
+  end
+end
