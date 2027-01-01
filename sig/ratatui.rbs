@@ -172,6 +172,7 @@ module Ratatui
     def self.new: (String symbol) -> Cell
     def symbol: () -> String
     def style: () -> Style
+    # width is ignored for none/skip/always; forced widths must fit the row.
     def with_diff_option: (String name, Integer width) -> Cell
     def diff_option: () -> String
     def diff_width: () -> Integer

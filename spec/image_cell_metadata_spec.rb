@@ -29,4 +29,21 @@ RSpec.describe "Image cell metadata" do
     expect { cell.with_diff_option("width", -1) }.to raise_error(ArgumentError)
     expect { cell.with_diff_option("width", 65536) }.to raise_error(ArgumentError)
   end
+  it "rejects forced width beyond the row before modifying Buffer or Frame" do
+    cell = Ratatui::Cell.new("x").with_diff_option("width", 2)
+    buffer = Ratatui::Buffer.filled(Ratatui::Rect.new(3, 4, 3, 2), Ratatui::Cell.new("#"))
+    expect { buffer.set_cell(5, 4, cell) }.to raise_error(ArgumentError)
+    expect(buffer.lines).to eq(["###", "###"])
+    buffer.set_cell(4, 4, cell)
+    expect(buffer.cell(4, 4).diff_width).to eq(2)
+    terminal = Ratatui::Terminal.test(3, 2)
+    terminal.draw do |frame|
+      expect { frame.set_cell(2, 0, cell) }.to raise_error(ArgumentError)
+      frame.set_cell(1, 0, cell)
+      expect(frame.cell(1, 0).diff_width).to eq(2)
+      frame.set_cell(0, 1, Ratatui::Cell.new("z").with_diff_option("none", 0))
+      expect(frame.cell(0, 1).diff_option).to eq("none")
+    end
+    expect(terminal.line(1)).to start_with("z")
+  end
 end

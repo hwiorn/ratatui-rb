@@ -18,6 +18,15 @@ use crate::style::{color_from_value, style_from_value, RStyle};
 
 // CompactString stores short symbols inside the cell. Longer ones own a
 // separate allocation; count their payload, not the bytes already in the grid.
+pub(crate) fn check_cell_width(ruby: &Ruby, cell: &Cell, remaining: u16) -> Result<(), Error> {
+    if let CellDiffOption::ForcedWidth(width) = cell.diff_option {
+        if width.get() > remaining {
+            return Err(Error::new(ruby.exception_arg_error(), "forced cell width exceeds remaining row columns"));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn symbol_bytes(cell: &Cell) -> usize {
     let len = cell.symbol().len();
     if len > size_of::<String>() { len } else { 0 }
@@ -259,6 +268,9 @@ impl RBuffer {
 
     fn set_cell(ruby: &Ruby, rb_self: &Self, x: u16, y: u16, cell: &RCell) -> Result<(), Error> {
         let mut buffer = rb_self.0.borrow_mut();
+        if buffer.cell((x, y)).is_some() {
+            check_cell_width(ruby, &cell.0, buffer.area.right() - x)?;
+        }
         match buffer.cell_mut((x, y)) {
             Some(slot) => {
                 let removed = symbol_bytes(slot);

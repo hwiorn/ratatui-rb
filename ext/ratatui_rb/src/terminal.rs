@@ -242,6 +242,7 @@ impl RFrame {
                 format!("position ({x}, {y}) is outside the buffer area"),
             ));
         };
+        crate::buffer::check_cell_width(ruby, &cell.0, buffer.area.right() - column)?;
         buffer[(column, row)] = cell.0.clone();
         Ok(())
     }

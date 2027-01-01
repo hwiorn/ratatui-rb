@@ -5,3 +5,4 @@
  default cleanup: Kitty ProtocolImage.delete_sequence read → returns explicit upstream cleanup bytes; no implicit finalizer I/O
  default boundaries: insufficient area → reject before target writes; zero or excessive dimensions and invalid image bytes remain bounded errors
 default target-bounds: destination footprint is outside the target area → reject before any target write, preserving existing cells
+default forced-width-placement: forced width exceeds remaining columns of the target row → Frame and Buffer reject before modifying any cell
