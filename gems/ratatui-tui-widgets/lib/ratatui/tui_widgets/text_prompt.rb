@@ -63,11 +63,26 @@ module Ratatui
 
         # The native Paragraph clips display cells, including wide glyphs.
         viewport = Ratatui::Rect.new(area.x, area.y, area.width, 1)
-        paragraph = Ratatui::Widgets::Paragraph.new(label + value)
+        text = label + value
+        cursor_column = nil
+        if @status == :active
+          prefix = label + @characters.first(@cursor).join
+          cursor_column = Ratatui::Span.raw(prefix).width
+          characters = text.scan(/\X/)
+          first = 0
+          # Leave a real cell for insertion and never split a wide grapheme.
+          while cursor_column >= area.width && first < characters.length
+            cursor_column -= Ratatui::Span.raw(characters[first]).width
+            first += 1
+          end
+          text = characters.drop(first).join
+        end
+        paragraph = Ratatui::Widgets::Paragraph.new(text)
         if target.is_a?(Ratatui::Buffer)
           paragraph.render(viewport, target)
         else
           target.render_widget(paragraph, viewport)
+          target.set_cursor_position(area.x + cursor_column, area.y) if cursor_column
         end
         self
       end

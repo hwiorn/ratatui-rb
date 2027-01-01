@@ -63,6 +63,7 @@ RSpec.describe "TextPrompt" do
   it "renders only within a nonzero-origin viewport" do
     target = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 8, 3), Ratatui::Cell.new("#"))
     prompt = Ratatui::Widgets::TextPrompt.new("N:", value: "abcdef")
+    prompt.handle(key(:home))
     prompt.render(target, Ratatui::Rect.new(2, 1, 3, 1))
     expect(target.lines).to eq(["########", "##N:a###", "########"])
     prompt.render(target, Ratatui::Rect.new(0, 0, 0, 1))
@@ -116,4 +117,45 @@ RSpec.describe "TextPrompt" do
     prompt.reset
     expect(prompt.value).to eq("a b c")
   end
+  # allium: default/cursor-viewport
+  it "keeps overflow edits and the insertion cursor visible in a Frame" do
+    prompt = Ratatui::Widgets::TextPrompt.new("N:", value: "abcdef")
+    prompt.handle(key("Z"))
+    terminal = Ratatui::Terminal.test(6, 1)
+    terminal.draw do |frame|
+      expect(frame).to receive(:set_cursor_position).with(5, 0).and_call_original
+      prompt.render(frame, frame.area)
+    end
+    expect(terminal.line(0)).to eq("cdefZ ")
+    prompt.handle(key(:home))
+    terminal.draw do |frame|
+      expect(frame).to receive(:set_cursor_position).with(2, 0).and_call_original
+      prompt.render(frame, frame.area)
+    end
+    expect(terminal.line(0)).to eq("N:abcd")
+  end
+
+  # allium: default/cursor-viewport
+  it "scrolls at grapheme boundaries and uses display cells at a nonzero origin" do
+    prompt = Ratatui::Widgets::TextPrompt.new("", value: "界e\u0301界")
+    terminal = Ratatui::Terminal.test(8, 2)
+    terminal.draw do |frame|
+      expect(frame).to receive(:set_cursor_position).with(5, 1).and_call_original
+      prompt.render(frame, Ratatui::Rect.new(2, 1, 4, 1))
+    end
+    expect(terminal.line(1)).to eq("  e\u0301界    ")
+  end
+
+  # allium: default/cursor-viewport
+  it "does not place a cursor after completion or for an empty viewport" do
+    prompt = Ratatui::Widgets::TextPrompt.new("", value: "a")
+    prompt.handle(key(:enter))
+    terminal = Ratatui::Terminal.test(3, 1)
+    terminal.draw do |frame|
+      expect(frame).not_to receive(:set_cursor_position)
+      prompt.render(frame, frame.area)
+      prompt.reset.render(frame, Ratatui::Rect.new(0, 0, 0, 1))
+    end
+  end
+
 end

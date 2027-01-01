@@ -21,6 +21,9 @@ This release carries eight of the widgets of the collection, ported to Ruby:
 `TextPrompt` is a text-only subset, not full upstream prompt API parity. Use
 `prompt.handle(event)`, inspect `prompt.value` and `prompt.status`, and call
 `prompt.render(frame, area)` explicitly. Pasted newlines become spaces.
+Active prompts scroll horizontally at grapheme boundaries to keep the insertion
+cell visible; Frame rendering places the cursor using terminal display width.
+Buffer rendering draws text only. Submitted/cancelled prompts do not place a cursor.
 `reset` restores the initial value.
 
 `QRCode.new(text)` uses rqrcode 2.2 (Ruby 3.1 compatible). `code.size` is the
