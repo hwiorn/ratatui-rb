@@ -766,3 +766,24 @@ RSpec.describe "TextArea viewport-local layout" do
     expect(text.cursor_position(area)).to eq([1, 1])
   end
 end
+
+RSpec.describe "TextArea CRLF seam normalization" do
+  it "normalizes newly formed CRLF through both insertion APIs and deletions" do
+    [:insert_str, :insert_char].each do |method|
+      text = Ratatui::TextArea.new(["\nx"])
+      text.public_send(method, "\r")
+      expect(text.cursor).to eq([0, 2])
+      text.undo
+      text.redo_edit
+      expect(text.cursor).to eq([0, 2])
+    end
+    [:delete_char, :delete_next_char].each do |method|
+      text = Ratatui::TextArea.new(["\rx\n"])
+      text.move_cursor(:forward)
+      text.move_cursor(:forward) if method == :delete_char
+      text.public_send(method)
+      expect(text.text).to eq("\r\n")
+      expect(text.cursor).to eq([0, 2])
+    end
+  end
+end

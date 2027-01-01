@@ -95,7 +95,7 @@ module Ratatui
           @row += pieces.length - 1
           @col = pieces.last.length
         end
-        normalize_join_cursor unless @lines[@row].ascii_only?
+        normalize_join_cursor unless @lines[@row].ascii_only? && !@lines[@row].include?("\r\n")
       end
       self
     end
@@ -468,7 +468,7 @@ module Ratatui
 
       if content_changed
         @anchor = nil unless preserve_selection
-        normalize_join_cursor unless @lines[@row].ascii_only?
+        normalize_join_cursor unless @lines[@row].ascii_only? && !@lines[@row].include?("\r\n")
       end
       @history << before
       @redo.clear
@@ -480,7 +480,7 @@ module Ratatui
       characters.insert(@col, character)
       @lines[@row] = characters.join
       @col += character.length
-      unless @lines[@row].ascii_only?
+      unless @lines[@row].ascii_only? && !@lines[@row].include?("\r\n")
         @col = grapheme_boundaries(@lines[@row]).find { |position| position >= @col } || @lines[@row].length
       end
     end
