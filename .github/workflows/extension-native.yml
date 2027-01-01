@@ -134,7 +134,7 @@ jobs:
     - if: "${{ !matrix.target.docker }}"
       shell: bash
       run: |
-        gem install ratatui-rb --version 0.6.2 --no-document
+        gem install ratatui-rb --version 0.6.3 --no-document
         gem install rb_sys --version "~> 0.9.128" --no-document
         gem install rake --no-document
         for name in image tachyonfx; do
@@ -295,7 +295,7 @@ jobs:
     - if: "${{ !matrix.target.docker }}"
       shell: bash
       run: |
-        gem install ratatui-rb --version 0.6.2 --no-document
+        gem install ratatui-rb --version 0.6.3 --no-document
         gem install --local --no-document ./dist/*.gem
         ruby script/verify_extension_native.rb
   release:

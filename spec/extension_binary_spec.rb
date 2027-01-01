@@ -92,12 +92,12 @@ RSpec.describe "Optional native binary packages" do
 
   it "keeps next release versions distinct from existing published artifacts" do
     plan = File.read("docs/requirements/post-release-release-plan.md")
-    expect(plan).to include("core0.6.2", "0.1.1", "not by relabeling 0.1.0")
+    expect(plan).to include("core0.6.3", "0.1.1", "not by relabeling 0.1.0")
   end
 
   it "pins the follow-up core and changed extension release versions" do
     require_relative "../lib/ratatui/version"
-    expect(Ratatui::VERSION).to eq("0.6.2")
+    expect(Ratatui::VERSION).to eq("0.6.3")
     %w[image tachyonfx textarea tui-widgets].each do |name|
       expect(Gem::Specification.load("gems/ratatui-#{name}/ratatui-#{name}.gemspec").version.to_s).to eq("0.1.1")
     end
@@ -109,7 +109,7 @@ RSpec.describe "Optional native binary packages" do
     expect(workflow.fetch("on").fetch("push").fetch("tags")).to include("optional-native-v*")
     jobs = workflow.fetch("jobs")
     commands = jobs.values.flat_map { |job| job.fetch("steps").filter_map { |step| step["run"] } }.join("\n")
-    expect(commands).to include('GITHUB_REF_NAME', 'ratatui-rb', '0.6.2', 'verify_extension_native.rb')
+    expect(commands).to include('GITHUB_REF_NAME', 'ratatui-rb', '0.6.3', 'verify_extension_native.rb')
     expect(commands).not_to include('gem install ratatui-rb --version "~> 0.6"')
   end
 

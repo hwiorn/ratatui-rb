@@ -11,7 +11,7 @@ docker run --rm --platform "linux/$arch" -v "$PWD:/src" -w /src -e PLATFORM -e A
   -e CARGO_PROFILE_RELEASE_DEBUG=1 -e CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=off \
   "ruby:$version-$distro" sh -ec '
   if [ "$1" = verify ]; then
-    gem install ratatui-rb --version 0.6.2 --no-document
+    gem install ratatui-rb --version 0.6.3 --no-document
     gem install --local --no-document ./dist/*.gem
     ruby script/verify_extension_native.rb
     exit
@@ -26,7 +26,7 @@ docker run --rm --platform "linux/$arch" -v "$PWD:/src" -w /src -e PLATFORM -e A
     sh /tmp/rustup.sh -y --profile minimal
     export PATH="$HOME/.cargo/bin:$PATH"
   fi
-  gem install ratatui-rb --version 0.6.2 --no-document
+  gem install ratatui-rb --version 0.6.3 --no-document
   for name in image tachyonfx; do
     cd "/src/gems/ratatui-$name"
     gem install rb_sys --version "~> 0.9.128" --no-document
