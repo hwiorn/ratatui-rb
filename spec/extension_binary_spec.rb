@@ -70,4 +70,10 @@ RSpec.describe "Optional native binary packages" do
     end
   end
 
+  it "keeps symbols in a distinct directory for each Ruby ABI" do
+    source = File.read("script/native.rb")
+    expect(source).to include('"symbols/#{abi}"')
+    expect(source).to include('"symbols/#{abi}/#{name}.debug"')
+  end
+
 end

@@ -609,19 +609,32 @@ module Ratatui
       row_style = row[:row] == @row ? @cursor_line_style : nil
       selection = selection_range_in_row(row)
       if row_style.nil? && selection.nil?
-        target.set_string(x, y, row[:text], @style || Ratatui::Style.new)
+        text = clip_display_cells(row[:text], text_width(area))
+        target.set_string(x, y, text, @style || Ratatui::Style.new)
         return
       end
 
-      row[:text].chars.each_with_index do |character, offset|
+      column = 0
+      clip_display_cells(row[:text], text_width(area)).chars.each_with_index do |character, offset|
         cell = Ratatui::Cell.new(character)
         cell = cell.set_style(@style) if @style
         cell = cell.set_style(row_style) if row_style
         if @selection_style && selection&.cover?(row[:start] + offset)
           cell = cell.set_style(@selection_style)
         end
-        target.set_cell(x + offset, y, cell)
+        target.set_cell(x + column, y, cell)
+        column += Ratatui::Span.raw(character).width
       end
+    end
+
+    def clip_display_cells(text, width)
+      return text if text.ascii_only? && text.bytesize <= width
+
+      used = 0
+      text.scan(/\X/).take_while do |cluster|
+        used += Ratatui::Span.raw(cluster).width
+        used <= width
+      end.join
     end
 
     # The columns of the selection that fall on a drawn row.

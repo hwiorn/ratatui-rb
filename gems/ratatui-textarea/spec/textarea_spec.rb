@@ -448,3 +448,18 @@ RSpec.describe "TextArea visible rendering" do
     expect(target.lines.map(&:strip)).to eq(%w[row997 row998 row999])
   end
 end
+
+RSpec.describe "TextArea display-cell containment" do
+  it "never paints wide text outside a narrow subrectangle with or without a gutter" do
+    [false, true].product([false, true]).each do |numbers, styled|
+      target = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 8, 2), Ratatui::Cell.new("#"))
+      text = Ratatui::TextArea.new(["界a"], line_numbers: numbers)
+      text.cursor_line_style = Ratatui::Style.new.fg(:red) if styled
+      area = Ratatui::Rect.new(1, 0, numbers ? 4 : 2, 1)
+      text.render(target, area)
+      expect(target.cell(area.right, 0).symbol).to eq("#")
+      expect(target.cell(0, 0).symbol).to eq("#")
+      expect(target.lines.last).to eq("########")
+    end
+  end
+end

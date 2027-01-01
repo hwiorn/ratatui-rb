@@ -5,3 +5,5 @@ default binary-package: image or tachyonfx platform package is built → preserv
 default binary-install: a supported platform package is installed → load the ABI-specific native extension without invoking Rust or C compilation; execute actual bridge smoke checks
 default source-fallback: no compatible platform binary exists → existing source gem remains installable with Rust and Ruby headers, explicitly documented
 default layout-cache: repeated textarea layout uses identical text, width and wrap mode → reuse computed rows; edits, undo/redo, width/wrap/gutter changes and exposed line mutations invalidate the result
+default textarea-bounds: rendering text with wide glyphs into a subrectangle → clip by display-cell width with and without styles/gutters, preserving all outside cells
+default symbol-namespace: multiple Ruby ABI debug artifacts are aggregated → retain distinct ABI paths rather than overwriting other binaries symbols

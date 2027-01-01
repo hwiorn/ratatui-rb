@@ -28,17 +28,17 @@ module Native
     abort "unsupported Ruby" unless abis(platform).include?(abi)
     name = "#{binary_name}.#{RbConfig::CONFIG.fetch('DLEXT')}"
     binary = "lib/ratatui/#{name}"
-    FileUtils.mkdir_p(["symbols", "native/#{abi}"])
+    FileUtils.mkdir_p(["symbols/#{abi}", "native/#{abi}"])
     if platform.end_with?("darwin")
       debug = "#{debug_root}/lib#{library_name}.dylib.dSYM"
-      FileUtils.cp_r(debug, "symbols")
+      FileUtils.cp_r(debug, "symbols/#{abi}")
       system("strip", "-S", binary, exception: true)
       uuids = IO.popen(["dwarfdump", "--uuid", binary, debug], &:read).scan(/UUID: (\S+)/)
       abort "dSYM UUID mismatch" unless uuids.size == 2 && uuids.uniq.size == 1
     else
       copy = platform == "aarch64-mingw-ucrt" ? "llvm-objcopy" : "objcopy"
       dump = platform == "aarch64-mingw-ucrt" ? "llvm-objdump" : "objdump"
-      debug = "symbols/#{name}.debug"
+      debug = "symbols/#{abi}/#{name}.debug"
       system(copy, "--only-keep-debug", binary, debug, exception: true)
       system(copy, "--strip-debug", "--add-gnu-debuglink=#{debug}", binary, exception: true)
       abort "missing debug sections" unless IO.popen([dump, "-h", debug], &:read).include?(".debug_info")
