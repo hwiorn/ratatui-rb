@@ -27,3 +27,7 @@ Each render uses current target foregrounds as its source. Redraw original
 source content before every application, including backward time seeks.
 Repeated application to faded cells compounds the fade. This object does
 not retain original colors. Times must fit unsigned 32-bit milliseconds.
+
+The original published 0.1.0 gem is source-only. Platform binary packages
+require full ABI build and installed-gem verification before release; no
+compiler-free installation is claimed for that published source version.

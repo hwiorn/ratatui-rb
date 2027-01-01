@@ -27,8 +27,10 @@ ProtocolImage needs the new core Cell diff-metadata API in this repository.
 Static geometry only: reconstruct to resize. Each live Kitty image must have
 an application-assigned distinct ID. The default ID 1 is only for a single
 image. Cleanup is explicit; constructors/destructors never write to a terminal.
-No claim of real-terminal visual compatibility is made yet: tests validate
-encoding and metadata through TestBackend, not an actual Kitty/Sixel display.
+Real-display observations: Sixel quadrants in Emacs-vtermrs and Kitty in Ghostty
+were confirmed. Emacs-vtermrs Kitty U=1 virtual placement leaves placeholder
+characters despite showing the overlay; do not claim compatibility there.
+TestBackend alone does not establish terminal compatibility.
 
 Limits: 16 MiB input, 4 million decoded pixels, 64 MiB decoder allocation,
 100000 output cells. Only explicit `kitty` and `sixel` protocols are supported.
@@ -40,7 +42,7 @@ MIT. Linked dependencies ratatui-image and image retain their own licenses.
 Encoding currently holds the Ruby GVL; this API is synchronous. Limits do not
 constitute a latency guarantee. Pre-encode before the interactive draw loop.
 
-Release ordering: install/publish core ratatui-rb 0.6.0 before this image gem.
-The required Cell diff metadata is part of that unreleased core version; no older
-published core is claimed compatible. The six extension gems publish only after
-core 0.6.0 is available.
+The required Cell diff metadata is present in published core ratatui-rb 0.6.1.
+Source installation requires Rust and Ruby development headers; platform
+binary packages, when verified and published separately, do not compile this
+extension during installation. The original 0.1.0 gem remains source-only.
