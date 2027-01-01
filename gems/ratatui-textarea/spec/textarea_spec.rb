@@ -463,3 +463,14 @@ RSpec.describe "TextArea display-cell containment" do
     end
   end
 end
+
+RSpec.describe "TextArea styled graphemes" do
+  it "keeps combining marks with their glyph rather than overwriting the next cell" do
+    text = Ratatui::TextArea.new(["e\u0301a"])
+    text.cursor_line_style = Ratatui::Style.new.fg(:red)
+    target = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 3, 1))
+    text.render(target, target.area)
+    expect(target.cell(0, 0).symbol).to eq("e\u0301")
+    expect(target.cell(1, 0).symbol).to eq("a")
+  end
+end

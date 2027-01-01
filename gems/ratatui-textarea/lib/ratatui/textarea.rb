@@ -615,7 +615,8 @@ module Ratatui
       end
 
       column = 0
-      clip_display_cells(row[:text], text_width(area)).chars.each_with_index do |character, offset|
+      offset = 0
+      clip_display_cells(row[:text], text_width(area)).scan(/\X/).each do |character|
         cell = Ratatui::Cell.new(character)
         cell = cell.set_style(@style) if @style
         cell = cell.set_style(row_style) if row_style
@@ -624,6 +625,7 @@ module Ratatui
         end
         target.set_cell(x + column, y, cell)
         column += Ratatui::Span.raw(character).width
+        offset += character.length
       end
     end
 
