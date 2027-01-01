@@ -17,11 +17,19 @@ module RbsCoverage
     modules(Ratatui).flat_map { |owner| missing(owner, env, builder) }.sort
   end
 
+  # Optional gems add constants under Ratatui; a core-only signature check
+  # must ignore their namespaces without silently ignoring new core APIs.
+  OPTIONAL_NAMESPACES = ["Ratatui::TextArea", "Ratatui::Widgets::TuiWidgets",
+                         "Ratatui::Widgets::Card", "Ratatui::Widgets::Popup",
+                         "Ratatui::Widgets::Equalizer", "Ratatui::Widgets::BoxChar",
+                         "Ratatui::Widgets::BigText", "Ratatui::Widgets::BigTextFonts",
+                         "Ratatui::Widgets::DisplayWidth", "Ratatui::Widgets::QRCode",
+                         "Ratatui::Widgets::ScrollView", "Ratatui::Widgets::ScrollViewState",
+                         "Ratatui::Widgets::TextPrompt"].freeze
+
   def self.modules(owner)
-    # Optional gems may already be loaded in this process. Core signatures
-    # certify core-owned classes, not every module added under Ratatui.
     nested = owner.constants(false).map { |name| owner.const_get(name) }.grep(Module)
-    nested.reject! { |inner| inner.name&.match?(/\A(?:Ratatui::TextArea|Ratatui::Widgets::(?:TuiWidgets|Card|Popup|Equalizer|BoxChar|BigText|BigTextFonts|DisplayWidth|QRCode|ScrollView|ScrollViewState|TextPrompt))\z/) }
+    nested.reject! { |inner| OPTIONAL_NAMESPACES.include?(inner.name) }
     [owner, *nested.select { |inner| inner.name&.start_with?("#{owner.name}::") }.flat_map { |inner| modules(inner) }]
   end
 
