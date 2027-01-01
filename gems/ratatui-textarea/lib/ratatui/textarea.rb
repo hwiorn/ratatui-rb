@@ -81,6 +81,18 @@ module Ratatui
     def insert_str(string)
       return self if string.nil? || string.empty?
 
+      if !string.include?("\n")
+        edit do
+          line = @lines[@row]
+          @lines[@row] = line[0...@col].to_s + string + line[@col..].to_s
+          @col += string.length
+          unless @lines[@row].ascii_only?
+            @col = grapheme_boundaries(@lines[@row]).find { |position| position >= @col } || @lines[@row].length
+          end
+        end
+        return self
+      end
+
       edit do
         string.split(/(\n)/).flat_map { |part| part.scan(/\X/) }.each do |character|
           if character == "\n"
@@ -112,10 +124,9 @@ module Ratatui
 
       edit do
         if @col.positive?
-          characters = @lines[@row].chars
-          previous = grapheme_boundaries(@lines[@row]).reverse.find { |position| position < @col } || 0
-          characters.slice!(previous...@col)
-          @lines[@row] = characters.join
+          line = @lines[@row]
+          previous = line.ascii_only? ? @col - 1 : (grapheme_boundaries(line).reverse.find { |position| position < @col } || 0)
+          @lines[@row] = line[0...previous].to_s + line[@col..].to_s
           @col = previous
         elsif @row.positive?
           previous = @lines[@row - 1]
@@ -217,7 +228,7 @@ module Ratatui
     def move_cursor_to(move)
       case move
       when :forward
-        if @col < @lines[@row].chars.length
+        if @col < @lines[@row].length
           @col = grapheme_boundaries(@lines[@row]).find { |position| position > @col } || @lines[@row].length
         elsif @row < @lines.length - 1
           @row += 1
@@ -462,7 +473,9 @@ module Ratatui
       characters.insert(@col, character)
       @lines[@row] = characters.join
       @col += character.length
-      @col = grapheme_boundaries(@lines[@row]).find { |position| position >= @col } || @lines[@row].length
+      unless @lines[@row].ascii_only?
+        @col = grapheme_boundaries(@lines[@row]).find { |position| position >= @col } || @lines[@row].length
+      end
     end
 
     # Starts a new line without a history entry of its own.

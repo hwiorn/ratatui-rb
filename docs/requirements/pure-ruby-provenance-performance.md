@@ -66,3 +66,5 @@ RB50 follow-up (unpublished): grapheme-boundary left/right and deletion, display
 
 ## Edit-cycle comparison
 Same short-ASCII fixture and Ruby4.0.1; public `type x → backspace → layout/cursor` repeated, post-run text/rows/cursor equality asserted. Median us textarea/tlruby:1line28.71/3.94;100lines30.86/50.25;1000lines58.55/59.65. Both implementations accumulate their normal history; undo grouping policies differ, so this is not equal memory/undo semantics. Single-line input remains substantially slower in textarea. Raw `/tmp/extension-editor-edited.json`; no claim of adoption readiness.
+
+After measured bulk single-line insertion/deletion (grapheme path retained for Unicode), same input-cycle benchmark:1line textarea4.44us vs tlruby3.84;100lines7.36/50.78;1000lines34.03/61.50. Raw `/tmp/extension-editor-edited-fast.json`; post-operation equal text/rows/cursor assertion passes. This replaces no earlier measurement: it identifies the later revision and still retains tlruby single-line advantage.
