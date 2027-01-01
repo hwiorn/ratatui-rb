@@ -90,4 +90,9 @@ RSpec.describe "Optional native binary packages" do
     expect(job.fetch("timeout-minutes").to_s).to include("arm-linux-gnueabihf", "120")
   end
 
+  it "keeps next release versions distinct from existing published artifacts" do
+    plan = File.read("docs/requirements/post-release-release-plan.md")
+    expect(plan).to include("core0.6.2", "0.1.1", "not by relabeling 0.1.0")
+  end
+
 end
