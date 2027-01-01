@@ -94,4 +94,26 @@ RSpec.describe "TextPrompt" do
     expect(target.cell(0, 0).symbol).to eq("#")
     expect(target.cell(1, 1).symbol).to eq("#")
   end
+  it "resegments graphemes across insertion boundaries" do
+    accent = [0x301].pack("U")
+    prompts = [Ratatui::Widgets::TextPrompt.new("", value: "e" + accent)]
+    keyed = Ratatui::Widgets::TextPrompt.new("", value: "e")
+    keyed.handle(key(accent))
+    pasted = Ratatui::Widgets::TextPrompt.new("", value: "e")
+    pasted.handle(type: :paste, text: accent)
+    prompts.concat([keyed, pasted])
+    prompts.each do |prompt|
+      expect(prompt.cursor).to eq(1)
+      prompt.handle(key(:backspace))
+      expect(prompt.value).to eq("")
+    end
+  end
+
+  it "normalizes initial newlines before reset snapshots" do
+    prompt = Ratatui::Widgets::TextPrompt.new("", value: "a\r\nb\nc")
+    expect(prompt.value).to eq("a b c")
+    prompt.handle(key("x"))
+    prompt.reset
+    expect(prompt.value).to eq("a b c")
+  end
 end

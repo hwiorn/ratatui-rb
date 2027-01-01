@@ -3,3 +3,5 @@ default text-edit: active text prompt receives press/repeat characters, paste, a
 default completion: Enter or Esc on active prompt → status becomes submitted or cancelled; subsequent edits do nothing until reset
 default reset: reset called → restores initial text and active status
 default rendering: explicit render into a Frame or Buffer Rect → bounded single-line label/value rendering, using the core Paragraph for display-width clipping; empty Rect does nothing
+default grapheme-boundary: inserted combining mark joins an existing grapheme → resegment the full text and keep cursor/deletion behavior equivalent to initial text
+default initial-lines: initial value contains CR/LF → normalize to spaces before reset snapshot

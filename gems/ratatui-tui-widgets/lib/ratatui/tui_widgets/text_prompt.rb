@@ -11,7 +11,7 @@ module Ratatui
 
       def initialize(label, value: "")
         @label = label.to_s
-        @initial = value.to_s.dup.freeze
+        @initial = value.to_s.gsub(/\r\n|[\r\n]/, " ").freeze
         reset
       end
 
@@ -76,9 +76,19 @@ module Ratatui
 
       def insert(text)
         # This prompt is single-line; pasted line boundaries become spaces.
-        characters = text.gsub(/\r\n|[\r\n]/, " ").scan(/\X/)
-        @characters.insert(@cursor, *characters)
-        @cursor += characters.length
+        inserted = text.gsub(/\r\n|[\r\n]/, " ")
+        before = @characters.first(@cursor).join
+        after = @characters.drop(@cursor).join
+        prefix_bytes = (before + inserted).bytesize
+        @characters = (before + inserted + after).scan(/\X/)
+        consumed = 0
+        @cursor = 0
+        @characters.each do |character|
+          break if consumed >= prefix_bytes
+
+          consumed += character.bytesize
+          @cursor += 1
+        end
       end
     end
   end
