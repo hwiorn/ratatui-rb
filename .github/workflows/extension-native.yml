@@ -93,10 +93,6 @@ jobs:
     - uses: actions/checkout@v6
       with:
         persist-credentials: false
-    - if: startsWith(github.ref, 'refs/tags/optional-native-v')
-      run: |
-        test "$GITHUB_REF_NAME" = "optional-native-v$(ruby -e 'print Gem::Specification.load("gems/ratatui-image/ratatui-image.gemspec").version')"
-        test "$GITHUB_REF_NAME" = "optional-native-v$(ruby -e 'print Gem::Specification.load("gems/ratatui-tachyonfx/ratatui-tachyonfx.gemspec").version')"
     - if: matrix.target.platform == 'arm-linux-gnueabihf'
       uses: docker/setup-qemu-action@v3
       with:
@@ -106,6 +102,11 @@ jobs:
       with:
         ruby-version: "${{ matrix.ruby == '4.1' && '4.1.0-preview2' || matrix.ruby
           }}"
+    - if: startsWith(github.ref, 'refs/tags/optional-native-v')
+      shell: bash
+      run: |
+        test "$GITHUB_REF_NAME" = "optional-native-v$(ruby -e 'print Gem::Specification.load("gems/ratatui-image/ratatui-image.gemspec").version')"
+        test "$GITHUB_REF_NAME" = "optional-native-v$(ruby -e 'print Gem::Specification.load("gems/ratatui-tachyonfx/ratatui-tachyonfx.gemspec").version')"
     - if: matrix.target.platform == 'aarch64-mingw-ucrt'
       shell: pwsh
       run: |
@@ -270,10 +271,6 @@ jobs:
     - uses: actions/checkout@v6
       with:
         persist-credentials: false
-    - if: startsWith(github.ref, 'refs/tags/optional-native-v')
-      run: |
-        test "$GITHUB_REF_NAME" = "optional-native-v$(ruby -e 'print Gem::Specification.load("gems/ratatui-image/ratatui-image.gemspec").version')"
-        test "$GITHUB_REF_NAME" = "optional-native-v$(ruby -e 'print Gem::Specification.load("gems/ratatui-tachyonfx/ratatui-tachyonfx.gemspec").version')"
     - if: matrix.target.platform == 'arm-linux-gnueabihf'
       uses: docker/setup-qemu-action@v3
       with:
@@ -283,6 +280,11 @@ jobs:
       with:
         ruby-version: "${{ matrix.ruby == '4.1' && '4.1.0-preview2' || matrix.ruby
           }}"
+    - if: startsWith(github.ref, 'refs/tags/optional-native-v')
+      shell: bash
+      run: |
+        test "$GITHUB_REF_NAME" = "optional-native-v$(ruby -e 'print Gem::Specification.load("gems/ratatui-image/ratatui-image.gemspec").version')"
+        test "$GITHUB_REF_NAME" = "optional-native-v$(ruby -e 'print Gem::Specification.load("gems/ratatui-tachyonfx/ratatui-tachyonfx.gemspec").version')"
     - uses: actions/download-artifact@v5
       with:
         name: gem-${{ matrix.target.platform }}

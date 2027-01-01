@@ -113,4 +113,16 @@ RSpec.describe "Optional native binary packages" do
     expect(commands).not_to include('gem install ratatui-rb --version "~> 0.6"')
   end
 
+  it "runs the tagged-source gate in Bash after Ruby setup on both matrix jobs" do
+    require "yaml"
+    jobs = YAML.safe_load_file(".github/workflows/extension-native.yml").fetch("jobs")
+    %w[compile verify].each do |job|
+      steps = jobs.fetch(job).fetch("steps")
+      gate_index = steps.index { |step| step["run"].to_s.include?("GITHUB_REF_NAME") }
+      setup_index = steps.index { |step| step["uses"].to_s.start_with?("ruby/setup-ruby@") }
+      expect(gate_index).to be > setup_index
+      expect(steps.fetch(gate_index).fetch("shell")).to eq("bash")
+    end
+  end
+
 end
