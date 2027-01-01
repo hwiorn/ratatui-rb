@@ -350,3 +350,59 @@ RSpec.describe "Ratatui::TextArea selection edges" do
     expect(text.redo_edit).to be(false)
   end
 end
+
+RSpec.describe "TextArea review boundaries" do
+  # allium: default/no-op-history
+  it "preserves populated redo across no-op line deletions" do
+    [:delete_line_by_head, :delete_line_by_end].each do |operation|
+      text = Ratatui::TextArea.new
+      text.insert_str("x")
+      text.undo
+      text.public_send(operation)
+      expect(text.redo_edit).to be(true)
+      expect(text.lines).to eq(["x"])
+    end
+  end
+
+  # allium: default/merge-anchor
+  it "translates a backward-merged selection anchor to the join" do
+    text = Ratatui::TextArea.new(%w[one two])
+    text.move_cursor(:down)
+    text.start_selection
+    text.delete_char
+    expect(text.selection).to eq([[0, 3], [0, 3]])
+    expect(text.selected_text).to eq("")
+  end
+
+  # allium: default/merge-anchor
+  it "translates a forward-merged selection anchor by the join offset" do
+    text = Ratatui::TextArea.new(%w[one two])
+    text.move_cursor(:down)
+    text.start_selection
+    text.move_cursor(:up)
+    text.move_cursor(:end)
+    text.delete_next_char
+    expect(text.selection).to eq([[0, 3], [0, 3]])
+    expect(text.selected_text).to eq("")
+  end
+
+  # allium: default/gutter-bounds
+  it "clips a line-number gutter to narrow and empty target rectangles" do
+    buffer = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 8, 2), Ratatui::Cell.new("X"))
+    text = Ratatui::TextArea.new(["a"], line_numbers: true)
+    text.render(buffer, Ratatui::Rect.new(2, 1, 1, 1))
+    expect(buffer.lines).to eq(["XXXXXXXX", "XX1XXXXX"])
+    text.render(buffer, Ratatui::Rect.new(4, 0, 0, 1))
+    expect(buffer.lines).to eq(["XXXXXXXX", "XX1XXXXX"])
+  end
+
+  # allium: default/changed-result
+  it "reports only actual changes from key and paste events" do
+    text = Ratatui::TextArea.new(["abc"])
+    expect(text.handle_key(type: :key, key: :left)).to be(false)
+    expect(text.handle_key(type: :paste, text: "")).to be(false)
+    expect(text.handle_key(type: :key, key: :right)).to be(true)
+    expect(text.handle_key(type: :key, key: "e", modifiers: [:ctrl])).to be(true)
+    expect(text.handle_key(type: :key, key: "e", modifiers: [:ctrl])).to be(false)
+  end
+end

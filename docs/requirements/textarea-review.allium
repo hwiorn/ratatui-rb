@@ -1,0 +1,5 @@
+# Textarea review boundaries (RB30)
+default no-op-history: deletion changes neither text nor cursor nor selection → preserve undo and redo history
+default merge-anchor: selected row joins its preceding row → translate anchor column by the preceding row character length and preserve logical selection
+default gutter-bounds: line-number gutter is wider than target Rect → clip gutter to Rect width and draw no body outside it
+default changed-result: key or paste event changes no editor text, cursor or selection → handle_key returns false; an actual state change returns true

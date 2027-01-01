@@ -121,7 +121,7 @@ module Ratatui
           @col = previous.chars.length
           @lines[@row - 1] = previous + @lines[@row]
           @lines.delete_at(@row)
-          move_anchor_for_removed_row(@row)
+          move_anchor_for_removed_row(@row, @col)
           @row -= 1
         end
       end
@@ -142,7 +142,7 @@ module Ratatui
         elsif @row < @lines.length - 1
           @lines[@row] = line + @lines[@row + 1]
           @lines.delete_at(@row + 1)
-          move_anchor_for_removed_row(@row + 1)
+          move_anchor_for_removed_row(@row + 1, line.chars.length)
         end
       end
       self
@@ -302,11 +302,11 @@ module Ratatui
 
     # The anchor of the selection follows the rows when a line is merged into
     # the one above it.
-    def move_anchor_for_removed_row(removed_row)
+    def move_anchor_for_removed_row(removed_row, join_column)
       return if @anchor.nil?
 
       if @anchor[0] == removed_row
-        @anchor = [removed_row - 1, @anchor[1]]
+        @anchor = [removed_row - 1, join_column + @anchor[1]]
       elsif @anchor[0] > removed_row
         @anchor = [@anchor[0] - 1, @anchor[1]]
       end
@@ -373,15 +373,15 @@ module Ratatui
     # Applies a key event or a paste event. Returns true when the event
     # changed the text or the cursor.
     def handle_key(event)
+      before = snapshot
       case event[:type]
       when :paste
         insert_str(event[:text].to_s)
         true
       when :key
         handle_key_event(event)
-      else
-        false
       end
+      snapshot != before
     end
 
     private
@@ -446,9 +446,12 @@ module Ratatui
     end
 
     def edit
-      @history << snapshot
-      @redo.clear
+      before = snapshot
       yield
+      return if snapshot == before
+
+      @history << before
+      @redo.clear
     end
 
     # Inserts one character without a history entry of its own.
@@ -591,8 +594,9 @@ module Ratatui
       x = area.x + gutter_width(area)
       if @line_numbers
         number = row[:first] ? "#{row[:row] + 1} " : "  "
-        target.set_string(area.x, y, number, Ratatui::Style.new)
+        target.set_string(area.x, y, number[0, area.width], Ratatui::Style.new) if area.width.positive?
       end
+      return if text_width(area).zero?
 
       row_style = row[:row] == @row ? @cursor_line_style : nil
       selection = selection_range_in_row(row)
