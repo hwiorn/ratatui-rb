@@ -17,3 +17,5 @@ ab142af on existing neb: core622/0 with2 root-only pending, extension247/0 (text
 - ImageGVL-release work requires Ruby-free ownership/interrupt safety proof; it is not implemented by packaging.
 - RB45 patch was independently committed in another repository (0be8e22f50), currentremotecompatibility1test8assert passes; test/plan files there remain untracked and are not hidden in this product commit.
 - Existing released0.6.1 +six0.1.0 gems unchanged. Defaultoriginmain20fa0e4; featurebranch only used for binaryCI. Do not overwriteoldtags.
+
+Infrastructure follow-up: two owned regression/plan files committed as Omnia5b093b6e02 without other sessions' changes or push. Automated coverage is patch application/syntax/Store API visibility plus CLI source-wiring text, not CLI execution. Actual authenticated model resumes are separate runtime observations.
