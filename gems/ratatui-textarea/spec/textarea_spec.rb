@@ -724,3 +724,15 @@ RSpec.describe "TextArea ASCII grapheme exception" do
     expect(text.text).to eq("x")
   end
 end
+
+RSpec.describe "TextArea escaped mutable document" do
+  it "keeps returned line references live across internal edits and invalidates cached layout" do
+    text = Ratatui::TextArea.new([+"ab", +"cd"])
+    escaped = text.lines
+    text.insert_str("x")
+    expect(escaped).to equal(text.lines)
+    escaped.last.replace("changed")
+    area = Ratatui::Rect.new(0, 0, 20, 3)
+    expect(text.send(:visual_rows, area).last[:text]).to eq("changed")
+  end
+end
