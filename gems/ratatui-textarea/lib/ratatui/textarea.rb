@@ -17,6 +17,7 @@ module Ratatui
     def initialize(lines = [], word_wrap: false, line_numbers: false)
       @lines = Array(lines).map { |line| line.to_s.dup.freeze }
       @lines_escaped = false
+      @owned_revision = 0
       @lines = [""] if @lines.empty?
       @row = 0
       @col = 0
@@ -479,6 +480,7 @@ module Ratatui
         @anchor = nil unless preserve_selection
         normalize_join_cursor unless @lines[@row].ascii_only? && !@lines[@row].include?("\r\n")
       end
+      @owned_revision += 1 if content_changed && !@lines_escaped
       @history << before
       @redo.clear
     end
@@ -535,6 +537,7 @@ module Ratatui
     def restore(state)
       @lines = @lines_escaped ? state[:lines].map(&:dup) : state[:lines].dup
       @lines.each(&:freeze) unless @lines_escaped
+      @owned_revision += 1 unless @lines_escaped
       @row = state[:row]
       @col = state[:col]
       @anchor = state[:anchor]
@@ -557,7 +560,8 @@ module Ratatui
       width = text_width(area)
       count = [@row + area.height + 1, @lines.length].min
       lines = @lines.first(count)
-      if @viewport_width == width && @viewport_wrap == @word_wrap && @viewport_lines == lines
+      unchanged = @lines_escaped ? @viewport_lines == lines : @viewport_revision == @owned_revision
+      if @viewport_width == width && @viewport_wrap == @word_wrap && @viewport_count == count && unchanged
         return @viewport_rows
       end
 
@@ -570,7 +574,14 @@ module Ratatui
       @viewport_width = width
       @viewport_wrap = @word_wrap
       @viewport_lines = lines.map { |line| line.dup.freeze }.freeze
+      @viewport_revision = @owned_revision
+      @viewport_count = count
       @viewport_rows = rows
+      @viewport_cursor_ranges = {}
+      rows.each_with_index do |row, index|
+        (@viewport_cursor_ranges[row[:row]] ||= []) << [row[:start], row[:end], index]
+      end
+      @viewport_rows
     end
 
     def visual_rows(area)
@@ -664,6 +675,12 @@ module Ratatui
     end
 
     def cursor_row_index(rows)
+      if rows.equal?(@viewport_rows) && @viewport_cursor_ranges
+        ranges = @viewport_cursor_ranges[@row] || []
+        selected = ranges.find { |from, to, _| @col >= from && @col < to }
+        selected ||= ranges.find { |_, to, _| @col == to }
+        return (selected || ranges.first || [0, 0, 0])[2]
+      end
       index = rows.index { |row| row[:row] == @row && @col >= row[:start] && @col < row[:end] }
       index ||= rows.index { |row| row[:row] == @row && @col == row[:end] }
       index ||= rows.index { |row| row[:row] == @row }
