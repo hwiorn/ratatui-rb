@@ -687,3 +687,25 @@ RSpec.describe "TextArea broad Unicode state probe" do
     end
   end
 end
+
+RSpec.describe "TextArea navigation progress and viewport queries" do
+  it "moves forward past punctuation and whitespace attached combining marks" do
+    { ".\u0301 hello" => 3, " \u0301a" => 2 }.each do |line, expected|
+      text = Ratatui::TextArea.new([line])
+      text.move_cursor(:word_forward)
+      expect(text.cursor).to eq([0, expected])
+    end
+  end
+
+  it "synchronizes cursor queries after navigation without requiring another render" do
+    text = Ratatui::TextArea.new(%w[a b c])
+    area = Ratatui::Rect.new(2, 1, 4, 1)
+    target = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 8, 4))
+    text.move_cursor(:doc_end)
+    text.render(target, area)
+    text.move_cursor(:doc_start)
+    expect(text.cursor_position(area)).to eq([2, 1])
+    text.move_cursor(:doc_end)
+    expect(text.cursor_position(area)).to eq([3, 1])
+  end
+end

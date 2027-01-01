@@ -373,6 +373,7 @@ module Ratatui
       raise ArgumentError, "cursor needs a nonempty area" if area.empty?
 
       rows = visual_rows(area)
+      scroll_to_cursor(rows, area.height)
       index = cursor_row_index(rows)
       row = rows[index] || { start: 0 }
       prefix = @lines[@row][row[:start]...@col].to_s
@@ -722,53 +723,59 @@ module Ratatui
       :other
     end
 
-    # The head of the next word after a column.
-    def word_start_forward(line, start_col)
-      characters = line.chars
-      return nil if characters[start_col].nil?
+    def word_clusters(line)
+      offset = 0
+      line.scan(/\X/).map do |cluster|
+        entry = [offset, offset + cluster.length, char_kind(cluster[0])]
+        offset += cluster.length
+        entry
+      end
+    end
 
-      previous = char_kind(characters[start_col])
-      (start_col + 1...characters.length).each do |column|
-        current = char_kind(characters[column])
-        return column if current != :space && previous != current
+    # Word transitions are classified by the base of whole graphemes.
+    def word_start_forward(line, start_col)
+      clusters = word_clusters(line)
+      index = clusters.index { |from, to, _| start_col >= from && start_col < to }
+      return nil unless index
+
+      previous = clusters[index][2]
+      clusters.drop(index + 1).each do |from, _, current|
+        return from if current != :space && previous != current
 
         previous = current
       end
       nil
     end
 
-    # The last column of the word at a column.
     def word_end_forward(line, start_col)
-      characters = line.chars
-      return nil if characters[start_col].nil?
+      clusters = word_clusters(line)
+      index = clusters.index { |from, to, _| start_col >= from && start_col < to }
+      return nil unless index
 
-      previous = char_kind(characters[start_col])
-      last_column = start_col
-      (start_col + 1...characters.length).each do |column|
-        current = char_kind(characters[column])
-        return column - 1 if previous != :space && current != previous
+      previous = clusters[index][2]
+      finish = clusters[index][1]
+      clusters.drop(index + 1).each do |_, to, current|
+        return finish - 1 if previous != :space && current != previous
 
         previous = current
-        last_column = column
+        finish = to
       end
-      previous == :space ? nil : last_column
+      previous == :space ? nil : finish - 1
     end
 
-    # The head of the word before a column.
     def word_start_backward(line, start_col)
-      characters = line.chars
-      return nil if start_col.zero?
+      clusters = word_clusters(line).take_while { |from, _, _| from < start_col }
+      return nil if clusters.empty?
 
-      index = [start_col, characters.length].min - 1
-      current = char_kind(characters[index])
-      while index.positive?
-        index -= 1
-        following = char_kind(characters[index])
-        return index + 1 if current != :space && following != current
+      current = clusters.last[2]
+      first = clusters.last[0]
+      clusters[0...-1].reverse_each do |from, to, following|
+        return to if current != :space && following != current
 
+        first = from
         current = following
       end
-      current == :space ? nil : 0
+      current == :space ? nil : first
     end
   end
 end
