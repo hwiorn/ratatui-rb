@@ -525,3 +525,21 @@ RSpec.describe "TextArea Unicode navigation state" do
     expect(text.text).to eq("")
   end
 end
+
+RSpec.describe "TextArea word-wrap display width" do
+  it "preserves wide text while limiting each wrapped row to display cells" do
+    text = Ratatui::TextArea.new(["界界 界a"], word_wrap: true)
+    rows = text.send(:visual_rows, Ratatui::Rect.new(0, 0, 3, 5))
+    expect(rows.map { |row| row[:text] }.join).to eq("界界 界a")
+    expect(rows.all? { |row| Ratatui::Span.raw(row[:text]).width <= 3 }).to be(true)
+  end
+end
+
+RSpec.describe "TextArea word-wrap grapheme boundaries" do
+  it "never splits a combining cluster while breaking an oversized word" do
+    cluster = "e\u0301"
+    text = Ratatui::TextArea.new([cluster * 5], word_wrap: true)
+    rows = text.send(:visual_rows, Ratatui::Rect.new(0, 0, 3, 4))
+    expect(rows.map { |row| row[:text] }).to eq([cluster * 3, cluster * 2])
+  end
+end

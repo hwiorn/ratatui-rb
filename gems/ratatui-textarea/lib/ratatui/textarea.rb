@@ -523,83 +523,61 @@ module Ratatui
 
     # Splits a line into the pieces that are drawn one under the other.
     def wrap_line(line, width)
-      characters = line.chars
       return [{ text: "", start: 0, end: 0 }] if width.zero?
 
-      pieces = []
-      if @word_wrap
-        pieces = wrap_by_word(characters, width)
+      pieces = if @word_wrap
+        wrap_by_word(line.chars, width)
       else
-        start = 0
-        used = 0
-        text = +""
-        line.scan(/\X/).each do |cluster|
-          cells = Ratatui::Span.raw(cluster).width
-          if used + cells > width && !text.empty?
-            pieces << { text: text, start: start, end: start + text.length }
-            start += text.length
-            text = +""
-            used = 0
-          end
-          text << cluster
-          used += cells
-        end
-        pieces << { text: text, start: start, end: start + text.length } unless text.empty?
+        wrap_display_cells(line, width, 0)
       end
-      pieces = [{ text: "", start: 0, end: 0 }] if pieces.empty?
+      pieces.empty? ? [{ text: "", start: 0, end: 0 }] : pieces
+    end
+
+    def wrap_display_cells(line, width, start)
+      pieces = []
+      used = 0
+      text = +""
+      line.scan(/\X/).each do |cluster|
+        cells = Ratatui::Span.raw(cluster).width
+        if used + cells > width && !text.empty?
+          pieces << { text: text, start: start, end: start + text.length }
+          start += text.length
+          text = +""
+          used = 0
+        end
+        text << cluster
+        used += cells
+      end
+      pieces << { text: text, start: start, end: start + text.length } unless text.empty?
       pieces
     end
 
-    # Greedy word wrap. A word longer than the width is split by characters.
+    # Greedy word wrapping in display cells, retaining whitespace and original
+    # codepoint offsets. Oversized tokens use the same grapheme-safe splitter.
     def wrap_by_word(characters, width)
       pieces = []
-      segments = word_segments(characters)
+      text = +""
       start = 0
-      index = 0
-      segments.each do |segment|
-        segment_start, segment_length = segment
-        if segment_length > width
-          # The text before the word is drawn first, so nothing is lost.
-          if segment_start > start
-            pieces << { text: characters[start...segment_start].join, start: start, end: segment_start }
-          end
-
-          # The word does not fit on a line of its own, so it is split.
-          taken = 0
-          while taken < segment_length
-            take = [width, segment_length - taken].min
-            piece_start = segment_start + taken
-            pieces << { text: characters[piece_start...(piece_start + take)].join, start: piece_start, end: piece_start + take }
-            taken += take
-          end
-          start = segment_start + segment_length
-          next
+      used = 0
+      characters.join.scan(/\S+\s*|\s+/).each do |token|
+        cells = Ratatui::Span.raw(token).width
+        if !text.empty? && used + cells > width
+          pieces << { text: text, start: start, end: start + text.length }
+          start += text.length
+          text = +""
+          used = 0
         end
-
-        if (segment_start + segment_length - start) > width && segment_start > start
-          pieces << { text: characters[start...segment_start].join, start: start, end: segment_start }
-          start = segment_start
+        if cells > width
+          chunks = wrap_display_cells(token, width, start)
+          pieces.concat(chunks)
+          start += token.length
+        else
+          text << token
+          used += cells
         end
-        index = segment_start + segment_length
       end
-      pieces << { text: characters[start...index].join, start: start, end: index } if index > start
-      pieces = [{ text: "", start: 0, end: 0 }] if pieces.empty?
+      pieces << { text: text, start: start, end: start + text.length } unless text.empty?
       pieces
-    end
-
-    # The line as words with the spaces that follow them, and where each of
-    # them starts.
-    def word_segments(characters)
-      segments = []
-      index = 0
-      length = characters.length
-      while index < length
-        segment_start = index
-        index += 1 while index < length && !characters[index].match?(/\s/)
-        index += 1 while index < length && characters[index].match?(/\s/)
-        segments << [segment_start, index - segment_start]
-      end
-      segments
     end
 
     def cursor_row_index(rows)

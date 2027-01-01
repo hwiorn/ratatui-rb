@@ -2,3 +2,4 @@
 default grapheme-edit: left/right/backspace/delete operate on text with combining or ZWJ clusters → never split a grapheme; cursor API remains codepoint offsets at cluster boundaries
 default display-layout: text is wrapped without word wrapping → use grapheme display-cell widths, preserve all text and character offsets, and calculate cursor x in display cells
 default unicode-history: an edit removes a grapheme → undo restores exact text and cursor, redo restores exact edited state
+default word-layout: a word or whitespace exceeds a row width → split only at grapheme boundaries using display width while preserving original text and offsets
