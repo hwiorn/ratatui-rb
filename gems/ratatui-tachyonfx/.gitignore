@@ -1,3 +1,6 @@
 /ext/*/target/
 /ext/*/Makefile
 /ext/*/mkmf.log
+
+/native/
+/symbols/

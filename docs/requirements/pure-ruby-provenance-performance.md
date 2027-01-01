@@ -28,3 +28,5 @@ Textarea previously recomputed every row in both render and cursor_position. A o
 
 ## Still required before claiming tlruby adoption
 Cold/edited/scroll/CJK equal-output comparisons; full grapheme/display-cell behavior matrix against pinned upstream; editing/undo and final Frame costs; allocation/FFI-call counters; native-vs-Ruby hot-path decision only after evidence. No recommendation to replace tlruby yet.
+
+An exploratory cold probe was rejected as a head-to-head result: tlruby construction places its cursor at the end, so the probe included O(rows) public navigation while textarea started at the beginning. Different setup work must not be attributed to renderer speed. Cold measurements will start only after equivalent state is established.
