@@ -29,7 +29,7 @@ Gem::Specification.new do |spec|
   spec.require_paths = ["lib"]
 
   # The seam this gem draws with (Frame#set_cell) arrives in ratatui-rb 0.6.0.
-  spec.add_dependency "ratatui-rb", "~> 0.6", ">= 0.6.0"
+  spec.add_dependency "ratatui-rb", "~> 0.6", ">= 0.6.4"
 
   spec.add_dependency "rqrcode", "~> 2.2"
 

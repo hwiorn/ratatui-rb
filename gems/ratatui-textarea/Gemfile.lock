@@ -1,13 +1,13 @@
 PATH
   remote: ../..
   specs:
-    ratatui-rb (0.6.3)
+    ratatui-rb (0.6.4)
       rb_sys (~> 0.9.97)
 
 PATH
   remote: .
   specs:
-    ratatui-textarea (0.1.1)
+    ratatui-textarea (0.1.2)
       ratatui-rb (~> 0.6, >= 0.6.0)
 
 GEM

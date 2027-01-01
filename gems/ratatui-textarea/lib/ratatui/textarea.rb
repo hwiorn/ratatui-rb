@@ -722,19 +722,37 @@ module Ratatui
         return
       end
 
-      column = 0
-      offset = 0
-      clip_display_cells(row[:text], text_width(area)).scan(/\X/).each do |character|
-        cell = Ratatui::Cell.new(character)
-        cell = cell.set_style(@style) if @style
-        cell = cell.set_style(row_style) if row_style
-        if @selection_style && selection&.cover?(row[:start] + offset)
-          cell = cell.set_style(@selection_style)
-        end
-        target.set_cell(x + column, y, cell)
-        column += Ratatui::Span.raw(character).width
-        offset += character.length
+      text = clip_display_cells(row[:text], text_width(area))
+      plain = Ratatui::Style.reset
+      plain = plain.patch(@style) if @style
+      plain = plain.patch(row_style) if row_style
+      if @selection_style.nil? || selection.nil?
+        target.set_string(x, y, text, plain)
+        return
       end
+
+      from = cluster_start(text, selection.from - row[:start])
+      to = cluster_start(text, selection.to - row[:start])
+      selected = plain.patch(@selection_style)
+      [[text[0, from], plain], [text[from...to], selected], [text[to..], plain]].each do |run, style|
+        next if run.empty?
+
+        target.set_string(x, y, run, style)
+        x += Ratatui::Span.raw(run).width
+      end
+    end
+
+    # The first grapheme cluster that starts at or after a character offset.
+    def cluster_start(text, offset)
+      return offset.clamp(0, text.length) if text.ascii_only?
+
+      start = 0
+      text.each_grapheme_cluster do |cluster|
+        break if start >= offset
+
+        start += cluster.length
+      end
+      start
     end
 
     def clip_display_cells(text, width)
@@ -766,13 +784,11 @@ module Ratatui
 
     # A range of columns on a drawn row.
     class Columns
+      attr_reader :from, :to
+
       def initialize(from, to)
         @from = from
         @to = to
-      end
-
-      def cover?(column)
-        column >= @from && column < @to
       end
     end
 

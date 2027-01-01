@@ -12,9 +12,12 @@ use magnus::{function, method, prelude::*, DataTypeFunctions, Error, IntoValue, 
 use rb_sys::tracking_allocator::ManuallyTracked;
 use ratatui::buffer::{Buffer, Cell, CellDiffOption};
 use ratatui::crossterm::terminal::MAX_SCREEN_CELLS;
+use ratatui::layout::Rect;
+use ratatui::text::Span;
 
 use crate::geometry::RRect;
 use crate::style::{color_from_value, style_from_value, RStyle};
+use crate::terminal::RFrame;
 
 // CompactString stores short symbols inside the cell. Longer ones own a
 // separate allocation; count their payload, not the bytes already in the grid.
@@ -171,6 +174,64 @@ pub(crate) fn check_grid(ruby: &Ruby, width: u16, height: u16) -> Result<(), Err
     Ok(())
 }
 
+/// Copies the part of `source` at the offset into `area`, clipped to both
+/// buffers. A glyph cut by the view or the target becomes a styled blank.
+/// Returns the symbol bytes removed from and added to `target`.
+fn copy_viewport(
+    ruby: &Ruby,
+    source: &Buffer,
+    target: &mut Buffer,
+    area: Rect,
+    offset: (u16, u16),
+) -> Result<(usize, usize), Error> {
+    let width = area.width.min(source.area.width.saturating_sub(offset.0));
+    let height = area.height.min(source.area.height.saturating_sub(offset.1));
+    let view = Rect { width, height, ..area }.intersection(target.area);
+    if view.is_empty() {
+        return Ok((0, 0));
+    }
+    let view_right = u32::from(area.x) + u32::from(width);
+    let right = view_right.min(u32::from(target.area.right()));
+    let source_width = usize::from(source.area.width);
+    let first_column = usize::from(offset.0) + usize::from(view.x - area.x);
+    let first_row = usize::from(offset.1) + usize::from(view.y - area.y);
+    let rows = (0..view.height).map(|row| {
+        let from = (first_row + usize::from(row)) * source_width + first_column;
+        (&source.content[from..from + usize::from(view.width)], view.y + row)
+    });
+    let cut = |cell: &Cell, x: u16| {
+        let symbol = cell.symbol();
+        symbol.len() > 1 && u32::from(x) + Span::raw(symbol).width() as u32 > right
+    };
+
+    // Reject every invalid width before the first write.
+    for (cells, _) in rows.clone() {
+        for (cell, x) in cells.iter().zip(view.x..) {
+            if matches!(cell.diff_option, CellDiffOption::ForcedWidth(_)) && !cut(cell, x) {
+                check_cell_width(ruby, cell, target.area.right() - x)?;
+            }
+        }
+    }
+
+    let (mut removed, mut added) = (0, 0);
+    for (cells, y) in rows {
+        let start = target.index_of(view.x, y);
+        let slots = &mut target.content[start..start + cells.len()];
+        for ((cell, slot), x) in cells.iter().zip(slots).zip(view.x..) {
+            removed += symbol_bytes(slot);
+            if cut(cell, x) {
+                let mut blank = Cell::default();
+                blank.set_style(cell.style());
+                *slot = blank;
+            } else {
+                slot.clone_from(cell);
+            }
+            added += symbol_bytes(slot);
+        }
+    }
+    Ok((removed, added))
+}
+
 impl RBuffer {
     fn with_symbols(buffer: Buffer, symbols: usize) -> Self {
         let charge = ManuallyTracked::new(grid_bytes(&buffer) + symbols);
@@ -270,6 +331,40 @@ impl RBuffer {
         Ok(())
     }
 
+    fn copy_viewport_to(
+        ruby: &Ruby,
+        rb_self: &Self,
+        target: Value,
+        area: &RRect,
+        offset_x: u16,
+        offset_y: u16,
+    ) -> Result<(), Error> {
+        let offset = (offset_x, offset_y);
+        if let Ok(target) = <&RBuffer>::try_convert(target) {
+            let copy;
+            let borrowed;
+            let source: &Buffer = if std::ptr::eq(target, rb_self) {
+                copy = rb_self.0.borrow().clone();
+                &copy
+            } else {
+                borrowed = rb_self.0.borrow();
+                &borrowed
+            };
+            let mut buffer = target.0.borrow_mut();
+            let (removed, added) = copy_viewport(ruby, source, &mut buffer, area.0, offset)?;
+            if removed != added {
+                target.update_symbols(&buffer, removed, added);
+            }
+            return Ok(());
+        }
+        let frame = <&RFrame>::try_convert(target).map_err(|_| {
+            Error::new(ruby.exception_type_error(), "expected a Ratatui::Frame or Ratatui::Buffer")
+        })?;
+        let source = rb_self.0.borrow();
+        frame.with_buffer(ruby, |buffer| copy_viewport(ruby, &source, buffer, area.0, offset))?;
+        Ok(())
+    }
+
     fn set_cell(ruby: &Ruby, rb_self: &Self, x: u16, y: u16, cell: &RCell) -> Result<(), Error> {
         let mut buffer = rb_self.0.borrow_mut();
         if buffer.cell((x, y)).is_some() {
@@ -344,6 +439,7 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     buffer.define_method("set_string", method!(RBuffer::set_string, 4))?;
     buffer.define_method("set_style", method!(RBuffer::set_style, 2))?;
     buffer.define_method("set_cell", method!(RBuffer::set_cell, 3))?;
+    buffer.define_method("copy_viewport_to", method!(RBuffer::copy_viewport_to, 4))?;
     buffer.define_method("resize", method!(RBuffer::resize, 1))?;
     buffer.define_method("reset", method!(RBuffer::reset, 0))?;
     buffer.define_method("inspect", method!(RBuffer::inspect, 0))?;

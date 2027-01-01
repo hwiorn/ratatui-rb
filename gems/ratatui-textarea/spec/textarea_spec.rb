@@ -880,3 +880,59 @@ RSpec.describe "TextArea multiline literal paste" do
     expect(text.text).to eq(paste + "suffix")
   end
 end
+
+# allium: docs/requirements/extension-hotpaths.allium default styled-equivalence
+RSpec.describe "TextArea styled rows" do
+  def expected_cells(line, width, base, selected, from, to)
+    column = offset = 0
+    line.grapheme_clusters.each_with_object({}) do |cluster, cells|
+      glyph = Ratatui::Span.raw(cluster).width
+      break cells if column + glyph > width
+
+      style = (from...to).cover?(offset) ? base.patch(selected) : base
+      cells[column] = [cluster, Ratatui::Cell.new(cluster).set_style(style).style]
+      column += glyph
+      offset += cluster.length
+    end
+  end
+
+  it "gives every grapheme the base, cursor line and selection styles" do
+    style = Ratatui::Style.new.fg(:green).add_modifier(:bold)
+    line_style = Ratatui::Style.new.bg(:black)
+    selected = Ratatui::Style.new.bg(:blue)
+    compared = 0
+    ["abcdefgh", "a界b한글c", "e\u0301x👩‍💻yz"].each do |line|
+      starts = line.grapheme_clusters.each_with_object([0]) { |cluster, all| all << (all.last + cluster.length) }
+      starts.combination(2) do |from, to|
+        [3, 4, 12].each do |width|
+          area = Ratatui::Rect.new(1, 0, width, 1)
+          buffer = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 14, 1), Ratatui::Cell.new("#").set_bg(:red))
+          text = Ratatui::TextArea.new([line])
+          text.style = style
+          text.cursor_line_style = line_style
+          text.selection_style = selected
+          allow(text).to receive(:selection).and_return([[0, from], [0, to]])
+          text.render(buffer, area)
+          expected = expected_cells(line, width, style.patch(line_style), selected, from, to)
+          drawn = expected.to_h { |x, _| [x, [buffer.cell(x + 1, 0).symbol, buffer.cell(x + 1, 0).style]] }
+          expect(drawn).to eq(expected), "differs for #{[line, from, to, width]}"
+          expect(buffer.cell(0, 0).symbol).to eq("#")
+          expect(buffer.cell(width + 1, 0).symbol).to eq("#")
+          compared += 1
+        end
+      end
+    end
+    expect(compared).to be > 200
+  end
+
+  it "draws a selected row with at most three native calls" do
+    area = Ratatui::Rect.new(0, 0, 40, 1)
+    buffer = Ratatui::Buffer.empty(area)
+    text = Ratatui::TextArea.new(["abcdefghijklmnopqrstuvwxyz"])
+    text.selection_style = Ratatui::Style.new.bg(:blue)
+    allow(text).to receive(:selection).and_return([[0, 3], [0, 9]])
+    expect(buffer).to receive(:set_string).exactly(3).times.and_call_original
+    expect(buffer).not_to receive(:set_cell)
+    text.render(buffer, area)
+  end
+end

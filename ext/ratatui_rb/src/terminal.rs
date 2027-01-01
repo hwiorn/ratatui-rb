@@ -127,6 +127,18 @@ impl RFrame {
         Ok(self.frame_addr as *mut Frame<'static>)
     }
 
+    /// Lends the frame's buffer to `write`, which must not call back into Ruby
+    /// code: a second borrow of the frame would alias this one.
+    pub(crate) fn with_buffer<T>(
+        &self,
+        ruby: &Ruby,
+        write: impl FnOnce(&mut ratatui::buffer::Buffer) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let ptr = self.frame_ptr(ruby)?;
+        // SAFETY: see `area`.
+        write(unsafe { &mut *ptr }.buffer_mut())
+    }
+
     fn area(ruby: &Ruby, rb_self: &Self) -> Result<RRect, Error> {
         let ptr = rb_self.frame_ptr(ruby)?;
         // SAFETY: the generation check in `frame_ptr` guarantees we are still

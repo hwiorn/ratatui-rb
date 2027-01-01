@@ -2,3 +2,16 @@
 Baseline on neb Ruby4.0.1 at1daa6da: 80x12 area with1000 logical rows, same complete output: styled textarea70.17us/252 allocations/42 set_cell+11 set_string; ScrollView802.44us/3856 allocations/960 set_cell. Compare immutable per-frame outputs including cell styles/diff metadata, not only text lines. Reuse existing Frame/Buffer set_string for contiguous same-style single-cell runs; no new native method until this proves inadequate. Preserve wide/skip/forced-width behavior through fallback, clip to both target and viewport. Test styled changes, nonzero origin, partial-wide edge, metadata before optimizing; rerun benchmark with same Ruby and exact revision. No publication without regression and review.
 
 Result: Ruby run-batching was rejected. Equal output passed but ScrollView worsened 802.44→1169.75us and allocations3856→6785 while set_cell960→set_string12. Do not keep slower production code or promise faster rendering from fewer FFI calls. Source reverted; a native bounded copy primitive requires a separate contract/TDD and API safety review.
+
+Native bounded-copy slice: source and target are existing core TypedData objects in the same ratatui-rb shared object; no cross-gem native pointers. Expose `Buffer#copy_viewport_to(target, area, offset_x, offset_y)` with call-scoped Frame generation check, preflight type/position/forced-width/geometry before any write, and source content snapshot to avoid RefCell aliasing if target is source. Full Cell clone retains styles and diff options. Use a single dispatch from ScrollView#render; keep the Ruby path until the native parity and boundary red-green matrix passes. Measure equal complete cell output and real Frame latency/allocations, not only line text. Coordinate scanner/RBS and core version bump in next distinct release.
+
+Native copy result (2027-01-02, neb Ruby 4.0.1, 299d068 against this change, three alternating runs, `benchmark/extension_hotpaths.rb`, times include reading `Terminal#lines`):
+
+| path | before | after |
+|---|---|---|
+| ScrollView 80x12 | 785-918us, 3856 allocations, 960 set_cell | 21-24us, 19 allocations, 1 copy_viewport_to |
+| TextArea cursor line style | 64-70us, 252 allocations, 42 set_cell + 11 set_string | 34-38us, 40 allocations, 12 set_string |
+
+Differences from the slice above: the copy clips to the target instead of rejecting, as `native-copy` asks, and clones the source only when it is also the target, since otherwise the borrows cannot alias. The styled TextArea row is drawn as at most three runs (before, in and after the selection). Equality is checked against the former cell by cell copy for 2700 positions, sizes and offsets.
+
+Needs core 0.6.4 (`ratatui-tui-widgets` 0.1.2 requires it). The image and tachyonfx 0.1.1 binaries keep being verified against core 0.6.3.

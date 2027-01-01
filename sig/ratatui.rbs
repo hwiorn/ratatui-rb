@@ -194,6 +194,7 @@ module Ratatui
     def set_string: (Integer x, Integer y, String string, Style style) -> void
     def set_style: (Rect area, Style style) -> void
     def set_cell: (Integer x, Integer y, Cell cell) -> void
+    def copy_viewport_to: (Frame | Buffer target, Rect area, Integer offset_x, Integer offset_y) -> void
     def resize: (Rect area) -> void
     def reset: () -> void
     def inspect: () -> String
