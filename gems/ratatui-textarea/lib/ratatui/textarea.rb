@@ -215,7 +215,7 @@ module Ratatui
     # Removes the whole text.
     def clear
       edit do
-        @lines.replace([""])
+        @lines.replace([+""])
         @row = 0
         @col = 0
         @anchor = nil
