@@ -936,3 +936,99 @@ RSpec.describe "TextArea styled rows" do
     text.render(buffer, area)
   end
 end
+
+# allium: docs/requirements/extension-hotpaths.allium default editing-cost
+RSpec.describe "TextArea incremental layout" do
+  def fresh(text, area)
+    copy = Ratatui::TextArea.new(text.text.split("\n", -1), word_wrap: text.word_wrap, line_numbers: text.line_numbers)
+    copy.instance_variable_set(:@lines, copy.text.empty? ? [""] : copy.instance_variable_get(:@lines))
+    copy.instance_variable_set(:@row, text.cursor[0])
+    copy.instance_variable_set(:@col, text.cursor[1])
+    [copy.send(:viewport_rows, area), copy.cursor_position(area)[0]]
+  end
+
+  words = ["a", " ", "  ", "word", "한글 ", "界", "e\u0301", "👩‍💻", "\t", "x-y_z ", "\n", "long" * 9, "\u0301", "\r"]
+  moves = %i[forward back up down head end doc_start doc_end word_forward word_back]
+
+  4.times do |seed|
+    it "equals a fresh layout after every one of many edits, seed #{seed}" do
+      random = Random.new(seed)
+      text = Ratatui::TextArea.new(Array.new(30) { |i| "#{i} " + words.reject { |w| w =~ /[\n\r]/ }.sample(4, random: random).join })
+      areas = [Ratatui::Rect.new(0, 0, 7, 4), Ratatui::Rect.new(2, 1, 20, 6), Ratatui::Rect.new(0, 0, 2, 3)]
+      area = areas.first
+      400.times do |step|
+        case random.rand(14)
+        when 0..3 then text.insert_str(words.sample(random: random))
+        when 4 then text.delete_char
+        when 5 then text.delete_next_char
+        when 6 then text.insert_newline
+        when 7 then text.undo
+        when 8 then text.redo_edit
+        when 9, 10 then text.move_cursor(moves.sample(random: random))
+        when 11 then area = areas.sample(random: random)
+        when 12 then text.word_wrap = random.rand(2).zero?
+        when 13
+          if seed.odd?
+            text.lines[random.rand(text.lines.size)] << "!"
+          else
+            text.line_numbers = random.rand(2).zero?
+          end
+        end
+        rows, column = fresh(text, area)
+        expect(text.send(:viewport_rows, area)).to eq(rows), "rows differ at step #{step}"
+        expect(text.cursor_position(area)[0]).to eq(column), "cursor differs at step #{step}"
+      end
+    end
+  end
+
+  [false, true].each do |escaped|
+    it "wraps only the edited line at the end of a document#{" with exposed lines" if escaped}" do
+      text = Ratatui::TextArea.new(Array.new(500) { |i| "row#{i} 한글 words" })
+      text.lines if escaped
+      area = Ratatui::Rect.new(0, 0, 20, 5)
+      text.move_cursor(:doc_end)
+      text.cursor_position(area)
+      wrapped = 0
+      allow(text).to receive(:wrap_line).and_wrap_original { |method, *args| (wrapped += 1) && method.call(*args) }
+      text.insert_str("x")
+      text.cursor_position(area)
+      expect(wrapped).to eq(1)
+      text.move_cursor(:up)
+      text.cursor_position(area)
+      expect(wrapped).to eq(1)
+      text.move_cursor(:down)
+      text.insert_newline
+      text.cursor_position(area)
+      expect(wrapped).to be <= 4
+    end
+  end
+
+  it "keeps laid out text apart from exposed lines" do
+    [false, true].each do |wrap|
+      text = Ratatui::TextArea.new(["abc"], word_wrap: wrap)
+      area = Ratatui::Rect.new(0, 0, 5, 1)
+      exposed = text.lines
+      text.send(:viewport_rows, area)
+      exposed[0] << "d"
+      exposed.replace(["abc", "z"])
+      text.move_cursor(:down)
+      expect(text.send(:viewport_rows, area).map { |row| row[:text] }).to eq(%w[abc z])
+    end
+  end
+
+  it "splits printable ASCII like the grapheme path" do
+    text = Ratatui::TextArea.new
+    random = Random.new(7)
+    300.times do
+      line = Array.new(random.rand(40)) { ["a", "b", " ", " ", "-", "~"].sample(random: random) }.join
+      width = random.rand(1..9)
+      # A letter outside ASCII makes the same cells take the grapheme path.
+      [false, true].each do |wrap|
+        text.word_wrap = wrap
+        pieces = text.send(:wrap_line, line, width)
+        slow = text.send(:wrap_line, line.tr("a", "é"), width)
+        expect(pieces.map { |piece| piece.merge(text: piece[:text].tr("a", "é")) }).to eq(slow), "#{line.inspect} at #{width}"
+      end
+    end
+  end
+end

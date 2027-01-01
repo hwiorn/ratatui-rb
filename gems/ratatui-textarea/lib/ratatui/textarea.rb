@@ -576,23 +576,56 @@ module Ratatui
         return @viewport_rows
       end
 
-      rows = []
-      lines.each_with_index do |line, index|
-        wrap_line(line, width).each_with_index do |piece, piece_index|
-          rows << { text: piece[:text], row: index, start: piece[:start], end: piece[:end], first: piece_index.zero? }
-        end
-      end
+      reusable = @viewport_rows && @viewport_width == width && @viewport_wrap == @word_wrap
+      previous = (@viewport_lines if reusable) || []
+      kept = shared_prefix(previous, lines)
+      layout_from(kept, previous, lines, width)
       @viewport_width = width
       @viewport_wrap = @word_wrap
-      @viewport_lines = lines.map { |line| line.dup.freeze }.freeze
+      @viewport_lines = (previous.first(kept) + lines.drop(kept).map { |line| line.frozen? ? line : line.dup.freeze }).freeze
       @viewport_revision = @owned_revision
       @viewport_count = count
-      @viewport_rows = rows
-      @viewport_cursor_ranges = {}
-      rows.each_with_index do |row, index|
-        (@viewport_cursor_ranges[row[:row]] ||= []) << [row[:start], row[:end], index]
-      end
       @viewport_rows
+    end
+
+    # Wraps the lines after the kept ones, except those that did not change.
+    # @viewport_starts has the first drawn row of every line and then the end.
+    def layout_from(kept, previous, lines, width)
+      old_rows = @viewport_rows
+      old_starts = @viewport_starts
+      rows = kept.zero? ? [] : old_rows.first(old_starts[kept])
+      starts = kept.zero? ? [0] : old_starts.first(kept + 1)
+      kept.upto(lines.length - 1) do |index|
+        line = lines[index]
+        if previous[index] == line
+          rows.concat(old_rows[old_starts[index]...old_starts[index + 1]])
+        else
+          wrap_line(line, width).each_with_index do |piece, piece_index|
+            rows << { text: piece[:text], row: index, start: piece[:start], end: piece[:end], first: piece_index.zero? }
+          end
+        end
+        starts << rows.length
+      end
+      @viewport_rows = rows
+      @viewport_starts = starts
+    end
+
+    # How many lines at the head of both arrays are equal. It halves the rest
+    # and compares whole arrays, which takes identical strings as equal.
+    def shared_prefix(previous, lines)
+      low = 0
+      high = [previous.length, lines.length].min
+      return high if previous.first(high) == lines.first(high)
+
+      while low < high
+        middle = (low + high + 1) / 2
+        if previous[low...middle] == lines[low...middle]
+          low = middle
+        else
+          high = middle - 1
+        end
+      end
+      low
     end
 
     def visual_rows(area)
@@ -620,7 +653,7 @@ module Ratatui
       return [{ text: "", start: 0, end: 0 }] if width.zero?
 
       pieces = if @word_wrap
-        wrap_by_word(line.chars, width)
+        wrap_by_word(line, width)
       else
         wrap_display_cells(line, width, 0)
       end
@@ -628,6 +661,13 @@ module Ratatui
     end
 
     def wrap_display_cells(line, width, start)
+      if printable_ascii?(line)
+        return (0...line.length).step(width).map do |offset|
+          text = line[offset, width]
+          { text: text, start: start + offset, end: start + offset + text.length }
+        end
+      end
+
       pieces = []
       used = 0
       text = +""
@@ -646,26 +686,24 @@ module Ratatui
       pieces
     end
 
+    # Whether every character is one cell wide and a grapheme of its own.
+    def printable_ascii?(text)
+      text.match?(/\A[ -~]*\z/)
+    end
+
     # Greedy word wrapping in display cells, retaining whitespace and original
     # codepoint offsets. Oversized tokens use the same grapheme-safe splitter.
-    def wrap_by_word(characters, width)
+    def wrap_by_word(line, width)
+      ascii = printable_ascii?(line)
+      return [{ text: line.dup, start: 0, end: line.length }] if ascii && line.length.between?(1, width)
+
       pieces = []
       text = +""
       start = 0
       used = 0
-      tokens = []
-      characters.join.scan(/\X/).each do |cluster|
-        whitespace = cluster.match?(/\A\s/)
-        if tokens.empty? || (!whitespace && tokens.last[:whitespace])
-          tokens << { text: +cluster, whitespace: whitespace }
-        else
-          tokens.last[:text] << cluster
-          tokens.last[:whitespace] = whitespace
-        end
-      end
-      tokens.each do |entry|
-        token = entry[:text]
-        cells = Ratatui::Span.raw(token).width
+      tokens = ascii ? line.scan(/\A +|[^ ]+ */) : word_tokens(line)
+      tokens.each do |token|
+        cells = ascii ? token.length : Ratatui::Span.raw(token).width
         if !text.empty? && used + cells > width
           pieces << { text: text, start: start, end: start + text.length }
           start += text.length
@@ -685,17 +723,26 @@ module Ratatui
       pieces
     end
 
-    def cursor_row_index(rows)
-      if rows.equal?(@viewport_rows) && @viewport_cursor_ranges
-        ranges = @viewport_cursor_ranges[@row] || []
-        selected = ranges.find { |from, to, _| @col >= from && @col < to }
-        selected ||= ranges.find { |_, to, _| @col == to }
-        return (selected || ranges.first || [0, 0, 0])[2]
+    # Words with the whitespace that follows them, cut between graphemes.
+    def word_tokens(line)
+      tokens = []
+      after_space = false
+      line.scan(/\X/) do |cluster|
+        space = cluster.match?(/\A\s/)
+        if tokens.empty? || (!space && after_space)
+          tokens << +cluster
+        else
+          tokens.last << cluster
+        end
+        after_space = space
       end
-      index = rows.index { |row| row[:row] == @row && @col >= row[:start] && @col < row[:end] }
-      index ||= rows.index { |row| row[:row] == @row && @col == row[:end] }
-      index ||= rows.index { |row| row[:row] == @row }
-      index || 0
+      tokens
+    end
+
+    def cursor_row_index(rows)
+      drawn = (@viewport_starts[@row]...@viewport_starts[@row + 1])
+      drawn.find { |index| @col >= rows[index][:start] && @col < rows[index][:end] } ||
+        drawn.find { |index| @col == rows[index][:end] } || drawn.first
     end
 
     def scroll_to_cursor(rows, height)

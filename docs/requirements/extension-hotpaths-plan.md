@@ -25,3 +25,15 @@ Bulk colors and encoding without the GVL (2027-01-02, neb Ruby 4.0.1, `benchmark
 | Kitty encode 1000x1000, longest pause of another thread | 30.5ms of 29.6ms | 10.1ms of 24.1ms |
 
 FadeTo reads and writes the target once through `foregrounds` and `set_foregrounds`; the former per cell result is the oracle in its spec. The pause that is left is the Ruby side of ProtocolImage, which parses the packet and builds the cells. Drawing an encoded image stays cell by cell (about 110us for 40x20, 2 allocations): `copy_viewport_to` would blank its symbols, whose escape sequences measure wider than the view.
+
+Incremental TextArea layout (2027-01-02, neb Ruby 4.0.1, `benchmark/extension_editor_typing.rb`, 80x12, cursor at the end of the document). One sample types a character, deletes it and places the cursor after each; no painting. tlruby is the editor at 06492cf; its undo grouping and word wrapping differ, so the columns are not equal work.
+
+| document | before | after | tlruby |
+|---|---|---|---|
+| ASCII, 1 line | 52us | 13us | 33us |
+| ASCII, 1000 lines | 51833us, 263601 allocations | 62us, 175 allocations | 181us, 246 allocations |
+| CJK, 1 line | 133us | 140us | 59us |
+| CJK, 1000 lines | 58193us | 212us | 226us |
+| 420 character lines, 1000 lines | 447470us | 87us | 758us |
+
+The layout used to wrap every line above the cursor again on each key. It now keeps the rows of unchanged lines, and splits printable ASCII without measuring each grapheme. Seeded random edits compare rows and cursor column with a fresh layout after each step. Still open: a CJK line costs about 2.4 times tlruby's, from measuring each grapheme, and the undo history has no limit.
