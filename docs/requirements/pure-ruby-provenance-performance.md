@@ -78,3 +78,8 @@ Final observed edit-cycle revision4e23dc5:1line6.70us vs tlruby3.69;100lines26.2
 
 ## Aligned-state cold layout (derived caches cleared only)
 Construction and public cursor navigation are outside timing. The benchmark clears only the implementation's derived wrap/layout caches before each request; text/cursor/viewport are unchanged and matching output asserted. Raw `/tmp/extension-editor-cold-aligned.json`. Median textarea/tlruby us:1line19.98/36.05;100lines1823.43/363.13;1000lines18986.54/353.73. Clearing private caches makes this a diagnostic cold-path comparison, not public API setup cost. Textarea rebuilds the entire document, tlruby visits the viewport neighborhood. Current full-document layout architecture is not suitable for claiming competitive cold large-document latency.
+
+## Viewport-prefix layout follow-up (unpublished)
+Render/cursor requests now wrap only a logical prefix through the cursor plus viewport height; first-page requests avoid the invisible tail. End-of-document still costs prefix work, so this is not an O(viewport) guarantee for arbitrary positions. A deterministic call-count test fails1000wraps before and permits <=6 for a3-row start view after; end-navigation and external text mutation tests pass (76/0).
+
+Same-state benchmark through actual viewport helper:100line cold190.75us vs tlruby362.10;1000line210.63vs412.91. Warm1000layout2.29vs46.33. Edited1000165.35vs65.75 remains slower due history work; no universal win. Raw `/tmp/extension-editor-viewport-local.json`; source initially measured dirty atop06b45b2, final revision must be remeasured after commit.

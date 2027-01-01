@@ -34,16 +34,16 @@ results = { ruby: RUBY_DESCRIPTION, core: Ratatui::VERSION, textarea_revision: r
   # Constructor inserts at the end; navigate through the public editor API.
   (count * 3 + 2).times { tlruby.perform("tui.editor.cursorUp") }
   tlruby.perform("tui.editor.cursorLineStart")
-  expected_rows = textarea.send(:visual_rows, area).first(height).map { |row| row[:text] }
+  expected_rows = textarea.send(:viewport_rows, area).first(height).map { |row| row[:text] }
   actual_rows, actual_cursor = tlruby.window(height)
   raise "outputs differ for #{count} lines" unless actual_rows == expected_rows && actual_cursor == textarea.cursor_position(area)
   n = count == 1000 ? 100 : 500
   # Cold layout starts after construction and cursor alignment. Clear only
   # derived caches, preserving identical editor state and all text.
   cold_textarea = lambda do
-    textarea.instance_variable_set(:@layout_rows, nil)
-    textarea.instance_variable_set(:@layout_lines, nil)
-    textarea.send(:visual_rows, area).first(height)
+    textarea.instance_variable_set(:@viewport_rows, nil)
+    textarea.instance_variable_set(:@viewport_lines, nil)
+    textarea.send(:viewport_rows, area).first(height)
     textarea.cursor_position(area)
   end
   cold_tlruby = lambda do
@@ -55,12 +55,12 @@ results = { ruby: RUBY_DESCRIPTION, core: Ratatui::VERSION, textarea_revision: r
     equal_output: true,
     textarea_cold_layout: sample(20, &cold_textarea),
     tlruby_cold_layout: sample(20, &cold_tlruby),
-    textarea: sample(n) { textarea.send(:visual_rows, area).first(height); textarea.cursor_position(area) },
+    textarea: sample(n) { textarea.send(:viewport_rows, area).first(height); textarea.cursor_position(area) },
     tlruby: sample(n) { tlruby.window(height) },
     textarea_edited: sample(50) do
       textarea.insert_str("x")
       textarea.delete_char
-      textarea.send(:visual_rows, area).first(height)
+      textarea.send(:viewport_rows, area).first(height)
       textarea.cursor_position(area)
     end,
     tlruby_edited: sample(50) do
@@ -71,7 +71,7 @@ results = { ruby: RUBY_DESCRIPTION, core: Ratatui::VERSION, textarea_revision: r
   }
   rows_after, cursor_after = tlruby.window(height)
   raise "edited outputs differ" unless textarea.text == tlruby.text &&
-    textarea.send(:visual_rows, area).first(height).map { |row| row[:text] } == rows_after &&
+    textarea.send(:viewport_rows, area).first(height).map { |row| row[:text] } == rows_after &&
     textarea.cursor_position(area) == cursor_after
 end
 puts JSON.pretty_generate(results)

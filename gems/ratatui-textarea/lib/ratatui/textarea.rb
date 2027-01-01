@@ -359,7 +359,7 @@ module Ratatui
     # The target takes a cell at an absolute position, so both a frame and a
     # buffer work.
     def render(target, area)
-      rows = visual_rows(area)
+      rows = viewport_rows(area)
       scroll_to_cursor(rows, area.height)
       visible = [area.height, rows.length - @scroll].min
       visible.times do |offset|
@@ -372,7 +372,7 @@ module Ratatui
     def cursor_position(area)
       raise ArgumentError, "cursor needs a nonempty area" if area.empty?
 
-      rows = visual_rows(area)
+      rows = viewport_rows(area)
       scroll_to_cursor(rows, area.height)
       index = cursor_row_index(rows)
       row = rows[index] || { start: 0 }
@@ -536,6 +536,29 @@ module Ratatui
       return 0 unless @line_numbers
 
       @lines.length.to_s.length + 1
+    end
+
+    # A prefix through the cursor plus a viewport's worth of logical rows is
+    # sufficient for painting/cursor queries. Never inspect an invisible tail.
+    # Prefix offsets preserve the public visual-row scroll coordinate system.
+    def viewport_rows(area)
+      width = text_width(area)
+      count = [@row + area.height + 1, @lines.length].min
+      lines = @lines.first(count)
+      if @viewport_width == width && @viewport_wrap == @word_wrap && @viewport_lines == lines
+        return @viewport_rows
+      end
+
+      rows = []
+      lines.each_with_index do |line, index|
+        wrap_line(line, width).each_with_index do |piece, piece_index|
+          rows << { text: piece[:text], row: index, start: piece[:start], end: piece[:end], first: piece_index.zero? }
+        end
+      end
+      @viewport_width = width
+      @viewport_wrap = @word_wrap
+      @viewport_lines = lines.map { |line| line.dup.freeze }.freeze
+      @viewport_rows = rows
     end
 
     def visual_rows(area)

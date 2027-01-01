@@ -736,3 +736,33 @@ RSpec.describe "TextArea escaped mutable document" do
     expect(text.send(:visual_rows, area).last[:text]).to eq("changed")
   end
 end
+
+RSpec.describe "TextArea viewport-local layout" do
+  it "does not wrap the invisible document tail when rendering its first page" do
+    text = Ratatui::TextArea.new(Array.new(1000) { |i| "row#{i}" })
+    target = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 20, 3))
+    wrapped = 0
+    allow(text).to receive(:wrap_line).and_wrap_original do |method, *args|
+      wrapped += 1
+      method.call(*args)
+    end
+    text.render(target, target.area)
+    text.cursor_position(target.area)
+    expect(target.lines.map(&:strip)).to eq(%w[row0 row1 row2])
+    expect(wrapped).to be <= 6
+  end
+
+  it "keeps end navigation and mutable first-page text correct" do
+    text = Ratatui::TextArea.new(Array.new(100) { |i| +"row#{i}" })
+    area = Ratatui::Rect.new(1, 1, 10, 2)
+    target = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 12, 4))
+    text.move_cursor(:doc_end)
+    text.render(target, area)
+    expect(text.cursor_position(area)).to eq([6, 2])
+    text.move_cursor(:doc_start)
+    text.lines.first.replace("changed")
+    text.render(target, area)
+    expect(target.cell(1, 1).symbol).to eq("c")
+    expect(text.cursor_position(area)).to eq([1, 1])
+  end
+end
