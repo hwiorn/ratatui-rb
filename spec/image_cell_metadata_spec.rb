@@ -46,4 +46,12 @@ RSpec.describe "Image cell metadata" do
     end
     expect(terminal.line(1)).to start_with("z")
   end
+  it "checks forced width on filled buffers including the last column" do
+    wide = Ratatui::Cell.new("x").with_diff_option("width", 2)
+    expect { Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 1, 1), wide) }.to raise_error(ArgumentError)
+    expect { Ratatui::Buffer.filled(Ratatui::Rect.new(3, 4, 4, 2), wide) }.to raise_error(ArgumentError)
+    unit = Ratatui::Cell.new("x").with_diff_option("width", 1)
+    expect(Ratatui::Buffer.filled(Ratatui::Rect.new(3, 4, 2, 1), unit).lines).to eq(["xx"])
+    expect(Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 0, 0), wide).content).to eq([])
+  end
 end

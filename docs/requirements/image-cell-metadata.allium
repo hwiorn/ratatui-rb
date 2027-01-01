@@ -6,3 +6,4 @@
  default boundaries: insufficient area → reject before target writes; zero or excessive dimensions and invalid image bytes remain bounded errors
 default target-bounds: destination footprint is outside the target area → reject before any target write, preserving existing cells
 default forced-width-placement: forced width exceeds remaining columns of the target row → Frame and Buffer reject before modifying any cell
+default filled-width: nonempty Buffer.filled repeats a cell through the last column → forced widths greater than one are rejected before allocation; empty grids remain valid

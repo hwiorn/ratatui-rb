@@ -190,6 +190,10 @@ impl RBuffer {
     fn filled(ruby: &Ruby, area: &RRect, cell: &RCell) -> Result<Self, Error> {
         const MAX_SYMBOL_BYTES: usize = 64 * 1024 * 1024;
         check_grid(ruby, area.0.width, area.0.height)?;
+        if !area.0.is_empty() {
+            // Every column receives a copy, including the last one.
+            check_cell_width(ruby, &cell.0, 1)?;
+        }
         if cell.0.symbol().len().saturating_mul(area.0.area() as usize) > MAX_SYMBOL_BYTES {
             return Err(Error::new(ruby.exception_range_error(), "repeated cell symbols exceed 64 MiB"));
         }
