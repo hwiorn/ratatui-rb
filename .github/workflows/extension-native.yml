@@ -101,7 +101,6 @@ jobs:
       with:
         ruby-version: "${{ matrix.ruby == '4.1' && '4.1.0-preview2' || matrix.ruby
           }}"
-        bundler-cache: true
     - if: matrix.target.platform == 'aarch64-mingw-ucrt'
       shell: pwsh
       run: |
@@ -130,10 +129,11 @@ jobs:
       shell: bash
       run: |
         gem install ratatui-rb --version "~> 0.6" --no-document
+        gem install rb_sys --version "~> 0.9.128" --no-document
+        gem install rake --no-document
         for name in image tachyonfx; do
           cd "gems/ratatui-$name"
-          bundle install
-          CARGO_BUILD_JOBS=1 bundle exec rake compile
+          CARGO_BUILD_JOBS=1 ruby -S rake compile
           ruby ../../script/extension_native.rb split "$name" "$PLATFORM"
           cd ../..
         done

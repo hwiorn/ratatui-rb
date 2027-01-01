@@ -76,4 +76,12 @@ RSpec.describe "Optional native binary packages" do
     expect(source).to include('"symbols/#{abi}/#{name}.debug"')
   end
 
+  it "builds optional libraries without resolving the root development bundle" do
+    require "yaml"
+    steps = YAML.safe_load_file(".github/workflows/extension-native.yml").dig("jobs", "compile", "steps")
+    commands = steps.filter_map { |step| step["run"] }.join("\n")
+    expect(commands).not_to include("bundle install", "bundle exec rake")
+    expect(commands).to include("gem install rb_sys", "ruby -S rake compile")
+  end
+
 end
