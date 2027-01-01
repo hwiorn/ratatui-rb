@@ -180,6 +180,7 @@ module Ratatui
     # Deletes the word before the cursor.
     def delete_word
       start = word_start_backward(@lines[@row], @col)
+      start = grapheme_boundaries(@lines[@row]).reverse.find { |position| position <= start } if start
       return self if start.nil? || start == @col
 
       edit do
@@ -194,6 +195,7 @@ module Ratatui
     def delete_next_word
       finish = word_end_forward(@lines[@row], @col)
       return self if finish.nil?
+      finish = (grapheme_boundaries(@lines[@row]).find { |position| position >= finish + 1 } || @lines[@row].length) - 1
 
       edit do
         characters = @lines[@row].chars
@@ -462,7 +464,10 @@ module Ratatui
       yield
       return if snapshot == before
 
-      @anchor = nil if !preserve_selection && @lines != before[:lines]
+      if @lines != before[:lines]
+        @anchor = nil unless preserve_selection
+        normalize_join_cursor unless @lines[@row].ascii_only?
+      end
       @history << before
       @redo.clear
     end

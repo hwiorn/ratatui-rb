@@ -634,3 +634,26 @@ RSpec.describe "TextArea selection and empty cursor policy" do
     expect { text.cursor_position(Ratatui::Rect.new(2, 1, 2, 0)) }.to raise_error(ArgumentError)
   end
 end
+
+RSpec.describe "TextArea deletion seam invariants" do
+  it "normalizes newly formed flag clusters after either deletion direction" do
+    [:delete_char, :delete_next_char].each do |operation|
+      text = Ratatui::TextArea.new(["🇦x🇧"])
+      text.move_cursor(:forward)
+      text.move_cursor(:forward) if operation == :delete_char
+      text.public_send(operation)
+      expect(text.text).to eq("🇦🇧")
+      expect(text.cursor).to eq([0, 2])
+    end
+  end
+
+  it "never leaves part of punctuation-attached combining clusters after word deletion" do
+    text = Ratatui::TextArea.new([".\u0301"])
+    text.delete_next_word
+    expect(text.text).to eq("")
+    text = Ratatui::TextArea.new([".\u0301"])
+    text.move_cursor(:end)
+    text.delete_word
+    expect(text.text).to eq("")
+  end
+end
