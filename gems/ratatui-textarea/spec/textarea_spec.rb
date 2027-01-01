@@ -819,3 +819,13 @@ RSpec.describe "TextArea retained document identity" do
     expect(text.text).to eq("changed")
   end
 end
+
+RSpec.describe "TextArea cleared derived cache" do
+  it "rebuilds missing rows even when revision and width remain the same" do
+    text = Ratatui::TextArea.new(["abc"])
+    area = Ratatui::Rect.new(0, 0, 4, 2)
+    text.send(:viewport_rows, area)
+    text.instance_variable_set(:@viewport_rows, nil)
+    expect(text.send(:viewport_rows, area).first[:text]).to eq("abc")
+  end
+end

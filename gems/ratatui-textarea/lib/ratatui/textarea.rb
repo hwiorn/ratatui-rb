@@ -564,8 +564,9 @@ module Ratatui
       width = text_width(area)
       count = [@row + area.height + 1, @lines.length].min
       lines = @lines.first(count)
-      unchanged = @lines_escaped ? @viewport_lines == lines : @viewport_revision == @owned_revision
-      if @viewport_width == width && @viewport_wrap == @word_wrap && @viewport_count == count && unchanged
+      unchanged = @viewport_revision == @owned_revision && !@lines_escaped
+      unchanged ||= @viewport_lines == lines
+      if @viewport_rows && @viewport_width == width && @viewport_wrap == @word_wrap && @viewport_count == count && unchanged
         return @viewport_rows
       end
 
