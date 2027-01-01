@@ -462,9 +462,10 @@ module Ratatui
     def edit(preserve_selection: false)
       before = snapshot
       yield
-      return if snapshot == before
+      content_changed = @lines != before[:lines]
+      return unless content_changed || @row != before[:row] || @col != before[:col] || @anchor != before[:anchor]
 
-      if @lines != before[:lines]
+      if content_changed
         @anchor = nil unless preserve_selection
         normalize_join_cursor unless @lines[@row].ascii_only?
       end
