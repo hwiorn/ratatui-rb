@@ -1,5 +1,5 @@
 use std::io::Cursor;
-use magnus::{function, prelude::*, Error, RString, Ruby};
+use magnus::{function, prelude::*, Error, RString, Ruby, Value};
 use ratatui::{buffer::{Buffer, CellDiffOption}, layout::{Rect, Size}, widgets::Widget};
 use ratatui_image::{Image, protocol::{Protocol, kitty::{Kitty, KittyOptions}, sixel::Sixel}};
 
@@ -60,13 +60,21 @@ fn color_value(color: ratatui::style::Color) -> serde_json::Value {
     }
 }
 
-fn encode(ruby: &Ruby, bytes: RString, protocol: String, width: u16, height: u16, id: u32) -> Result<Vec<String>, Error> {
+fn strict_protocol(ruby: &Ruby, value: Value) -> Result<String, Error> {
+    let string = RString::from_value(value)
+        .ok_or_else(|| Error::new(ruby.exception_type_error(), "protocol must be a String"))?;
+    String::try_convert(string.as_value())
+}
+
+fn encode(ruby: &Ruby, bytes: RString, protocol: Value, width: u16, height: u16, id: u32) -> Result<Vec<String>, Error> {
+    let protocol = strict_protocol(ruby, protocol)?;
     let packet = build_packet(ruby, bytes, protocol, width, height, id)?;
     Ok(packet["cells"].as_array().unwrap().iter()
         .map(|cell| cell["symbol"].as_str().unwrap().to_owned()).collect())
 }
 
-fn encode_packet(ruby: &Ruby, bytes: RString, protocol: String, width: u16, height: u16, id: u32) -> Result<String, Error> {
+fn encode_packet(ruby: &Ruby, bytes: RString, protocol: Value, width: u16, height: u16, id: u32) -> Result<String, Error> {
+    let protocol = strict_protocol(ruby, protocol)?;
     Ok(build_packet(ruby, bytes, protocol, width, height, id)?.to_string())
 }
 

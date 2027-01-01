@@ -96,4 +96,13 @@ RSpec.describe Ratatui::Image do
     image.render(target, target.area)
     expect(target.cell(3, 4).diff_width).to eq(1)
   end
+  it "rejects protocol objects without invoking implicit string conversion" do
+    calls = 0
+    protocol = Object.new
+    protocol.define_singleton_method(:to_str) { calls += 1; "kitty" }
+    [:encode, :encode_packet].each do |method|
+      expect { described_class.public_send(method, png, protocol, 2, 2, 19) }.to raise_error(TypeError)
+    end
+    expect(calls).to eq(0)
+  end
 end
