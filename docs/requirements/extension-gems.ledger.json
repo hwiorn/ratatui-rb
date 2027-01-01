@@ -461,10 +461,10 @@
           "lens": "input_classes",
           "closure": {
             "kind": "test",
-            "ref": "gems/ratatui-tachyonfx/spec/bridge_spec.rb",
+            "ref": "gems/ratatui-tachyonfx/spec/fade_spec.rb",
             "cases": [
-              "a value that is not JSON serializable is refused with a type error",
-              "a value that is JSON serializable crosses the boundary unchanged"
+              "returns final RGB colors from the real upstream effect",
+              "rejects invalid timing and color input"
             ]
           }
         },
@@ -478,20 +478,19 @@
         {
           "lens": "dependency_failure",
           "closure": {
-            "kind": "test",
-            "ref": "gems/ratatui-tachyonfx/spec/bridge_spec.rb",
-            "cases": [
-              "the bridge works without the core extension loaded, because it holds no pointer into it"
-            ]
+            "kind": "out_of_scope",
+            "reason": "No core native pointers are imported. Native source gems were separately built and installed into a clean GEM_HOME; see extension-gems-size-report.md."
           }
         },
         {
           "lens": "trust_boundary",
           "closure": {
             "kind": "test",
-            "ref": "gems/ratatui-tachyonfx/spec/bridge_spec.rb",
+            "ref": "gems/ratatui-image/spec/encode_spec.rb",
             "cases": [
-              "the result of the native gem comes back as a String, an Array or a Hash"
+              "encodes sixel with the upstream encoder",
+              "exports protocol metadata and Kitty cleanup as plain JSON",
+              "rejects protocol objects without invoking implicit string conversion"
             ]
           }
         },
@@ -513,13 +512,16 @@
           "lens": "reach",
           "closure": {
             "kind": "test",
-            "ref": "gems/ratatui-tachyonfx/spec/bridge_spec.rb",
-            "reason": "e2e",
-            "depth": "the built native gem and the built core extension"
+            "ref": "gems/ratatui-tachyonfx/spec/fade_spec.rb",
+            "depth": "e2e",
+            "cases": [
+              "applies to a real Frame without sharing native types"
+            ],
+            "environment": "neb-built source gems with packaged core 0.6.0"
           }
         }
       ],
-      "status": "planned"
+      "status": "implemented_review_pending"
     }
   ],
   "approvals": [

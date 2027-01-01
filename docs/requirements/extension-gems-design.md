@@ -32,8 +32,8 @@ Seam은 Ruby 수준에서 낸다. `Frame#set_cell`, `Frame#set_string`, `Frame#c
 | ratatui-textarea | 0.9.5 | 순수 Ruby | 구현 완료 | 편집 상태기계. `ratatui-core 0.1.1`/`ratatui-widgets 0.3.1`로 현재 lock과 정확히 일치 |
 | tui-widgets | 0.7.12 | 순수 Ruby | 구현 완료(5/11) | `tui-scrollbar`/`tui-bar-graph`는 이미 바인딩된 core `Scrollbar`/`BarChart`와 중복이므로 제외. 나머지 8개는 뒤이은다 |
 | ratatui-interact | 0.5.4 | 순수 Ruby | 구현 완료(계층) | focus/mouse 상태기계. optional `arboard`(X11/Wayland)는 기본 off |
-| tachyonfx | 0.25.3 | native | 설계 완료, 구현 보류 | 전체 버퍼 연산이라 처리량이 핵심. `ratatui-core ^0.1.2`라 lock bump 필요 |
-| ratatui-image | 13.0.0-rc.4 | native | 설계 완료, 구현 보류 | kitty/sixel 프로토콜과 이미지 디코딩. default codec 전체가 222MB 컴파일 코드 → png/jpeg만 켠다 |
+| tachyonfx | 0.25.3 | native | FadeTo 초기 subset 구현 | gem-local Cargo workspace; 값 기반 연동, core lock 변경 불필요 |
+| ratatui-image | 13.0.0-rc.4 | native | PNG/JPEG Kitty/Sixel 초기 subset 구현 | core 0.6.0 메타데이터 seam 필요; gem-local workspace |
 | ratatui-table | 0.2.1 | 보류 | 평가 완료 | upstream README가 "core Table의 실험적 대체"라 같은 이름 API를 늘리지 않는다 |
 
 ### ratatui-table 평가 (RB35)
@@ -105,8 +105,8 @@ native gem은 두 `.so` 사이에 Rust 타입을 공유할 수 없다. 따라서
 | 4 | `gems/ratatui-tui-widgets` (Card/Popup/Equalizer/BoxChar/BigText) | 완료 | `2a7e296`, `b4eec0b`, `21694d9` |
 | 5 | `gems/ratatui-interact` (focus/mouse 계층) | 완료 | `85d8fbb` |
 | - | 리뷰 지적 수정 (seam 별칭, 경계, 선택, 너비, 동일성) | 완료 | `597c320`, `9ddf78c`, `8a75b44` |
-| 6 | `gems/ratatui-tachyonfx` (native) | 설계 완료, 구현 보류 | - |
-| 7 | `gems/ratatui-image` (native) | 설계 완료, 구현 보류 | - |
+| 6 | `gems/ratatui-tachyonfx` (native) | 초기 FadeTo 구현, 리뷰 보완 중 | `d892582`, `84d5810` |
+| 7 | `gems/ratatui-image` (native) | 초기 PNG/JPEG Kitty/Sixel 구현, 리뷰 보완 중 | `7fe6ef0`, `88640d9` |
 
 ## Promise ledger
 

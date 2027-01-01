@@ -1,12 +1,16 @@
 # frozen_string_literal: true
 require "base64"
+require "zlib"
 require "ratatui/image"
 
 RSpec.describe Ratatui::Image do
   let(:png) { Base64.decode64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC") }
 
+  # allium: default/output
   it "encodes sixel with the upstream encoder" do
     cells = described_class.encode(png, "sixel", 2, 2, 1)
+    expect(cells).to be_a(Array)
+    expect(cells).to all(be_a(String))
     expect(cells.length).to eq(4)
     expect(cells.join).to include("\eP")
   end
@@ -22,6 +26,7 @@ RSpec.describe Ratatui::Image do
     expect { described_class.encode(png, "unknown", 2, 2, 1) }.to raise_error(ArgumentError)
     expect { described_class.encode(png, "sixel", 0, 2, 1) }.to raise_error(ArgumentError)
   end
+  # allium: default/limits
   it "rejects oversized input, grid and invalid kitty id" do
     expect { described_class.encode("x" * (16 * 1024 * 1024 + 1), "sixel", 2, 2, 1) }.to raise_error(ArgumentError)
     expect { described_class.encode(png, "sixel", 1000, 1000, 1) }.to raise_error(ArgumentError)
@@ -96,6 +101,7 @@ RSpec.describe Ratatui::Image do
     image.render(target, target.area)
     expect(target.cell(3, 4).diff_width).to eq(1)
   end
+  # allium: default/protocol-type
   it "rejects protocol objects without invoking implicit string conversion" do
     calls = 0
     protocol = Object.new
@@ -118,4 +124,16 @@ RSpec.describe Ratatui::Image do
     gif = File.binread(File.join(__dir__, "fixtures", "blue.gif"))
     expect { described_class.encode(gif, "sixel", 2, 2, 19) }.to raise_error(ArgumentError, /only PNG and JPEG/)
   end
+  # allium: default/limits
+  it "rejects decoded dimensions above four million pixels before decoding" do
+    chunk = lambda do |type, data|
+      [data.bytesize].pack("N") + type + data + [Zlib.crc32(type + data)].pack("N")
+    end
+    header = [2001, 2000, 8, 2, 0, 0, 0].pack("NNC5")
+    oversized = "\x89PNG\r\n\x1a\n".b + chunk.call("IHDR", header) +
+                chunk.call("IDAT", Zlib::Deflate.deflate("\0")) + chunk.call("IEND", "")
+    expect { described_class.encode(oversized, "sixel", 2, 2, 19) }
+      .to raise_error(ArgumentError, /decoded image exceeds pixel limit/)
+  end
+
 end

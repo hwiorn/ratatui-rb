@@ -39,3 +39,8 @@ MIT. Linked dependencies ratatui-image and image retain their own licenses.
 
 Encoding currently holds the Ruby GVL; this API is synchronous. Limits do not
 constitute a latency guarantee. Pre-encode before the interactive draw loop.
+
+Release ordering: install/publish core ratatui-rb 0.6.0 before this image gem.
+The required Cell diff metadata is part of that unreleased core version; no older
+published core is claimed compatible. The six extension gems publish only after
+core 0.6.0 is available.
