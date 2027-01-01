@@ -30,6 +30,7 @@ module Ratatui
       def render(target, area, state = ScrollViewState.new)
         return self if area.empty?
 
+        bounds = target.area
         content = buffer.area
         state.x = state.x.clamp(0, [content.width - area.width, 0].max)
         state.y = state.y.clamp(0, [content.height - area.height, 0].max)
@@ -37,15 +38,20 @@ module Ratatui
         width = [area.width, content.width - state.x].min
         height.times do |row|
           width.times do |column|
+            target_x = area.x + column
+            target_y = area.y + row
+            next if target_x < bounds.x || target_y < bounds.y ||
+                    target_x >= bounds.right || target_y >= bounds.bottom
+
             source_x = state.x + column
             source_y = state.y + row
             cell = buffer.cell(source_x, source_y)
             glyph_width = Ratatui::Span.raw(cell.symbol).width
             # Never emit a wide glyph whose continuation is outside the view.
-            if column + glyph_width > width
+            if column + glyph_width > width || target_x + glyph_width > bounds.right
               cell = Ratatui::Cell.new(" ").set_style(cell.style)
             end
-            target.set_cell(area.x + column, area.y + row, cell)
+            target.set_cell(target_x, target_y, cell)
           end
         end
         self

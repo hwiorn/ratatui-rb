@@ -84,4 +84,14 @@ RSpec.describe "ScrollView" do
     expect(target.cell(1, 0).symbol).to eq(" ")
     expect(target.cell(2, 0).symbol).to eq("a")
   end
+  it "clips to target bounds while preserving source coordinates" do
+    view = Ratatui::Widgets::ScrollView.new(3, 1)
+    view.buffer.set_string(0, 0, "abc", Ratatui::Style.new)
+    target = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 3, 1), Ratatui::Cell.new("#"))
+    view.render(target, Ratatui::Rect.new(2, 0, 3, 1))
+    expect(target.lines).to eq(["##a"])
+    terminal = Ratatui::Terminal.test(3, 1)
+    terminal.draw { |frame| view.render(frame, Ratatui::Rect.new(2, 0, 3, 1)) }
+    expect(terminal.line(0)).to eq("  a")
+  end
 end
