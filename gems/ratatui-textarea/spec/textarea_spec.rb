@@ -854,3 +854,16 @@ RSpec.describe "TextArea immutable untouched rows" do
     expect(text.text).to eq("first\nx\nymiddle\nlast")
   end
 end
+
+RSpec.describe "TextArea internal snapshot string ownership" do
+  it "freezes every internally produced row before sharing it with history" do
+    text = Ratatui::TextArea.new(%w[first middle last])
+    [:insert_newline, :delete_char, :delete_next_char, :delete_word, :delete_next_word,
+     :delete_line_by_head, :delete_line_by_end, :clear].each do |operation|
+      text.public_send(operation)
+      state = text.send(:snapshot)
+      expect(state[:lines].all?(&:frozen?)).to be(true)
+      text.undo
+    end
+  end
+end
