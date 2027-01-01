@@ -3,3 +3,5 @@ default grapheme-edit: left/right/backspace/delete operate on text with combinin
 default display-layout: text is wrapped without word wrapping → use grapheme display-cell widths, preserve all text and character offsets, and calculate cursor x in display cells
 default unicode-history: an edit removes a grapheme → undo restores exact text and cursor, redo restores exact edited state
 default word-layout: a word or whitespace exceeds a row width → split only at grapheme boundaries using display width while preserving original text and offsets
+default selection-edit: content is changed except a translated line join → cancel selection; line joins translate and snap endpoints to the end of a joined grapheme
+default empty-cursor: cursor_position receives an empty rectangle → raise ArgumentError because no visible cell coordinate exists

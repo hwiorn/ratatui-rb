@@ -81,26 +81,21 @@ module Ratatui
     def insert_str(string)
       return self if string.nil? || string.empty?
 
-      if !string.include?("\n")
-        edit do
-          line = @lines[@row]
-          @lines[@row] = line[0...@col].to_s + string + line[@col..].to_s
-          @col += string.length
-          unless @lines[@row].ascii_only?
-            @col = grapheme_boundaries(@lines[@row]).find { |position| position >= @col } || @lines[@row].length
-          end
-        end
-        return self
-      end
-
       edit do
-        string.split(/(\n)/).flat_map { |part| part.scan(/\X/) }.each do |character|
-          if character == "\n"
-            insert_newline!
-          else
-            insert_char!(character)
-          end
+        line = @lines[@row]
+        head = line[0...@col].to_s
+        tail = line[@col..].to_s
+        pieces = string.split("\n", -1)
+        if pieces.length == 1
+          @lines[@row] = head + pieces.first + tail
+          @col += pieces.first.length
+        else
+          replacement = [head + pieces.first] + pieces[1...-1] + [pieces.last + tail]
+          @lines[@row, 1] = replacement
+          @row += pieces.length - 1
+          @col = pieces.last.length
         end
+        normalize_join_cursor
       end
       self
     end
@@ -122,7 +117,7 @@ module Ratatui
     def delete_char
       return self if @col.zero? && @row.zero?
 
-      edit do
+      edit(preserve_selection: @col.zero?) do
         if @col.positive?
           line = @lines[@row]
           previous = line.ascii_only? ? @col - 1 : (grapheme_boundaries(line).reverse.find { |position| position < @col } || 0)
@@ -135,6 +130,7 @@ module Ratatui
           @lines.delete_at(@row)
           move_anchor_for_removed_row(@row, @col)
           @row -= 1
+          normalize_join_cursor
         end
       end
       self
@@ -145,7 +141,7 @@ module Ratatui
     def delete_next_char
       return self if @col >= @lines[@row].chars.length && @row >= @lines.length - 1
 
-      edit do
+      edit(preserve_selection: @col >= @lines[@row].length) do
         line = @lines[@row]
         if @col < line.chars.length
           characters = line.chars
@@ -156,6 +152,7 @@ module Ratatui
           @lines[@row] = line + @lines[@row + 1]
           @lines.delete_at(@row + 1)
           move_anchor_for_removed_row(@row + 1, line.chars.length)
+          normalize_join_cursor
         end
       end
       self
@@ -371,6 +368,8 @@ module Ratatui
 
     # Where the cursor goes on the screen, as an x and a y.
     def cursor_position(area)
+      raise ArgumentError, "cursor needs a nonempty area" if area.empty?
+
       rows = visual_rows(area)
       index = cursor_row_index(rows)
       row = rows[index] || { start: 0 }
@@ -458,11 +457,12 @@ module Ratatui
       true
     end
 
-    def edit
+    def edit(preserve_selection: false)
       before = snapshot
       yield
       return if snapshot == before
 
+      @anchor = nil if !preserve_selection && @lines != before[:lines]
       @history << before
       @redo.clear
     end
@@ -494,12 +494,20 @@ module Ratatui
       [0] + text.scan(/\X/).map { |cluster| position += cluster.length }
     end
 
+    def normalize_join_cursor
+      boundaries = grapheme_boundaries(@lines[@row])
+      @col = boundaries.find { |position| position >= @col } || @lines[@row].length
+      if @anchor && @anchor[0] == @row
+        @anchor = [@row, boundaries.find { |position| position >= @anchor[1] } || @lines[@row].length]
+      end
+    end
+
     def snapshot
-      { lines: @lines.dup, row: @row, col: @col, anchor: @anchor }
+      { lines: @lines.map(&:dup), row: @row, col: @col, anchor: @anchor&.dup }
     end
 
     def restore(state)
-      @lines = state[:lines].dup
+      @lines = state[:lines].map(&:dup)
       @row = state[:row]
       @col = state[:col]
       @anchor = state[:anchor]
@@ -573,7 +581,18 @@ module Ratatui
       text = +""
       start = 0
       used = 0
-      characters.join.scan(/\S+\s*|\s+/).each do |token|
+      tokens = []
+      characters.join.scan(/\X/).each do |cluster|
+        whitespace = cluster.match?(/\A\s/)
+        if tokens.empty? || (!whitespace && tokens.last[:whitespace])
+          tokens << { text: +cluster, whitespace: whitespace }
+        else
+          tokens.last[:text] << cluster
+          tokens.last[:whitespace] = whitespace
+        end
+      end
+      tokens.each do |entry|
+        token = entry[:text]
         cells = Ratatui::Span.raw(token).width
         if !text.empty? && used + cells > width
           pieces << { text: text, start: start, end: start + text.length }

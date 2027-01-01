@@ -36,7 +36,7 @@ Ruby4.0.1, same published core0.6.1, 1000 short ASCII lines, 80x12, cursor at st
 
 Before visible-row iteration: textarea181us/17alloc vs adapter66.67us/83alloc. After removing the full-document render loop: textarea51.93us/16alloc vs adapter64.72us/83alloc. Reported as a narrow measured improvement, not app FPS or universal superiority. Raw JSON `/tmp/extension-editor-frame.json` and `...-visible.json` on neb. Still no cold/edited/CJK parity conclusion.
 
-## Differential semantic fixtures (not upstream certification)
+## Historical differential fixtures before RB50 (not upstream certification)
 `benchmark/extension_editor_semantics.rb`, same Ruby4.0.1/core and 20x6 viewport, cursor moved to document start via public APIs. Raw `/tmp/extension-editor-semantics.json`.
 
 | fixture | layout identical | right/delete identical |
@@ -68,3 +68,5 @@ RB50 follow-up (unpublished): grapheme-boundary left/right and deletion, display
 Same short-ASCII fixture and Ruby4.0.1; public `type x → backspace → layout/cursor` repeated, post-run text/rows/cursor equality asserted. Median us textarea/tlruby:1line28.71/3.94;100lines30.86/50.25;1000lines58.55/59.65. Both implementations accumulate their normal history; undo grouping policies differ, so this is not equal memory/undo semantics. Single-line input remains substantially slower in textarea. Raw `/tmp/extension-editor-edited.json`; no claim of adoption readiness.
 
 After measured bulk single-line insertion/deletion (grapheme path retained for Unicode), same input-cycle benchmark:1line textarea4.44us vs tlruby3.84;100lines7.36/50.78;1000lines34.03/61.50. Raw `/tmp/extension-editor-edited-fast.json`; post-operation equal text/rows/cursor assertion passes. This replaces no earlier measurement: it identifies the later revision and still retains tlruby single-line advantage.
+
+Review follow-up: metadata now separates unchanged layout from edit+history work and records the textarea git revision and an explicit TLRUBY_BENCH_REVISION (unknown if not supplied). Historical /tmp measurements above were exploratory and are not release performance guarantees. Multiline paste now uses one literal head/body/tail splice; newlines and suffix combining marks are tested separately.

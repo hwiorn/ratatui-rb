@@ -22,7 +22,10 @@ end
 width = 80
 height = 12
 area = Ratatui::Rect.new(0, 0, width, height)
-results = { ruby: RUBY_DESCRIPTION, core: Ratatui::VERSION, comparison: "ASCII unchanged first-page layout+cursor only", scenarios: {} }
+revision = IO.popen(["git", "rev-parse", "HEAD"], &:read).strip
+results = { ruby: RUBY_DESCRIPTION, core: Ratatui::VERSION, textarea_revision: revision,
+  tlruby_revision: ENV.fetch("TLRUBY_BENCH_REVISION", "unknown"),
+  workloads: { unchanged: "warm ASCII first-page layout and cursor", edited: "type x, backspace, layout and cursor; history policies differ" }, scenarios: {} }
 [1, 100, 1000].each do |count|
   lines = Array.new(count) { |i| "line #{i}: " + "abcdef " * 5 }
   textarea = Ratatui::TextArea.new(lines)

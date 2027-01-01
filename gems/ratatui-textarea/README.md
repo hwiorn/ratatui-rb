@@ -89,3 +89,13 @@ arrow keys, `:enter`, `:backspace`, `:delete` and `:tab`, the emacs keys
 ## License
 
 [MIT](LICENSE) © 2026 Tim Lee.
+
+## Editing boundaries (unreleased follow-up)
+Cursor columns remain Ruby codepoint offsets but navigation/deletion snap to
+extended grapheme boundaries. Painting and wrapping count terminal display cells.
+Content edits cancel an existing selection except newline joins, which translate
+and snap endpoints forward to the joined cluster boundary. Undo owns copies of
+text snapshots. Direct `lines` mutation is observed by layout caching but is not
+an edit transaction or an undo entry; callers must not leave cursor rows invalid.
+`cursor_position` raises ArgumentError for an empty area; skip cursor placement
+when the viewport has no cells. Full upstream behavioral parity is not claimed.

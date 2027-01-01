@@ -575,3 +575,62 @@ RSpec.describe "TextArea Unicode invariant probes" do
     end
   end
 end
+
+RSpec.describe "TextArea Unicode seam regressions" do
+  it "preserves literal multiline paste before a combining-leading suffix" do
+    text = Ratatui::TextArea.new(["\u0301a"])
+    text.insert_str("e\nx")
+    expect(text.lines).to eq(["e", "x\u0301a"])
+  end
+
+  it "snaps both newline joins to the end of a newly joined cluster" do
+    [:delete_char, :delete_next_char].each do |operation|
+      text = Ratatui::TextArea.new(["e", "\u0301a"])
+      operation == :delete_char ? text.move_cursor(:down) : text.move_cursor(:end)
+      text.public_send(operation)
+      expect(text.text).to eq("e\u0301a")
+      expect(text.cursor).to eq([0, 2])
+      text.undo
+      expect(text.lines).to eq(["e", "\u0301a"])
+      text.redo_edit
+      expect(text.cursor).to eq([0, 2])
+    end
+  end
+
+  it "keeps whitespace combining clusters intact during word wrapping" do
+    text = Ratatui::TextArea.new(["a \u0301b"], word_wrap: true)
+    rows = text.send(:visual_rows, Ratatui::Rect.new(0, 0, 2, 3))
+    expect(rows.map { |row| row[:text] }).to eq(["a \u0301", "b"])
+  end
+
+  it "does not let exposed mutable strings change earlier undo snapshots" do
+    original = +"ab"
+    text = Ratatui::TextArea.new([original])
+    text.insert_str("x")
+    original.replace("zz")
+    text.undo
+    expect(text.text).to eq("ab")
+  end
+end
+
+RSpec.describe "TextArea selection and empty cursor policy" do
+  it "cancels selection for content edits other than translated line joins" do
+    text = Ratatui::TextArea.new(%w[ab cd])
+    text.move_cursor(:down)
+    text.start_selection
+    text.move_cursor(:doc_start)
+    text.insert_newline
+    expect(text.selection).to be_nil
+    text = Ratatui::TextArea.new(["abc"])
+    text.select_all
+    text.move_cursor(:doc_start)
+    text.delete_line_by_end
+    expect(text.selection).to be_nil
+  end
+
+  it "refuses cursor coordinates when no visible cell exists" do
+    text = Ratatui::TextArea.new(["a"])
+    expect { text.cursor_position(Ratatui::Rect.new(2, 1, 0, 1)) }.to raise_error(ArgumentError)
+    expect { text.cursor_position(Ratatui::Rect.new(2, 1, 2, 0)) }.to raise_error(ArgumentError)
+  end
+end
