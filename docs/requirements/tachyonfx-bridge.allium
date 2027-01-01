@@ -3,3 +3,4 @@ default value-boundary: effect input consists of text rows, RGB colors and timin
 default fade: fade_to foreground is processed for elapsed_ms of duration_ms by tachyonfx → returned RGB grid reflects the upstream effect at that elapsed time
 default bounds: dimensions exceed 65535 cells per axis or total grid exceeds 1000000 cells, or timing is invalid → reject before allocation
 default application: Ruby wrapper receives Frame/Buffer and Rect → exports symbols, computes the effect through the native bridge and writes colors within the Rect without changing symbols
+default terminal-palette: a target cell uses Reset, indexed or an unsupported named foreground → leave that cell unchanged rather than guessing the terminal palette or aborting the render

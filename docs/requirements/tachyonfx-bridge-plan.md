@@ -6,3 +6,5 @@ Expose an initial FadeTo effect, not the whole tachyonfx effect catalog. Native 
 Independent gem-local Cargo workspace permits source installation without the monorepo root or core Rust build artifacts. Exact dependency resolution is gem-local; it is not an ABI mechanism. No changes to core Cargo.lock are required for this value bridge.
 
 TDD: missing-native load error first, then final-color, initial-color, invalid dimensions/timing and real Frame application. Compile with a single cargo job on the neb instance; package/RBS/type checks follow. Installed binary size must be measured after building, not inferred from probes.
+
+Review follow-up: preserve Reset/indexed/unsupported named foreground cells; process supported colors only and keep original coordinates. A frozen palette preserves the existing named subset, whose conventional RGB values are not queries of terminal theme colors. TDD a mixed unstyled/light_red/indexed/RGB Frame, then full native gem tests.

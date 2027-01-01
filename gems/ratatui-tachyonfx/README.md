@@ -12,7 +12,9 @@ effect.render(frame, frame.area, elapsed_ms: 500)
 
 The bridge accepts rows, RGB arrays and timing integers. No core native types
 cross the shared-object boundary. RGB foreground and a small named-color
-subset are supported; unsupported colors raise ArgumentError before writes.
+subset use conventional RGB approximations, not the terminal theme palette.
+Reset/default, indexed and unsupported named foregrounds are left unchanged;
+other supported cells in the same area still fade.
 The effect is recreated at absolute elapsed time. Input grids are limited to
 one million cells. Source installation requires Rust and Ruby development
 headers. The gem-local Cargo workspace does not require the monorepo root.

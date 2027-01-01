@@ -8,6 +8,12 @@ module Ratatui
 
     # A stateless foreground fade evaluated at an absolute elapsed time.
     class FadeTo
+      # Conventional RGB approximations, not the terminal's configurable palette.
+      NAMED_RGB = { "Black" => [0, 0, 0].freeze, "Red" => [255, 0, 0].freeze,
+                    "Green" => [0, 128, 0].freeze, "Blue" => [0, 0, 255].freeze,
+                    "White" => [255, 255, 255].freeze }.freeze
+      private_constant :NAMED_RGB
+
       def initialize(rgb, duration_ms:)
         @rgb = rgb.dup.freeze
         @duration_ms = duration_ms
@@ -26,8 +32,10 @@ module Ratatui
         # Color conversion stays in Ruby; only RGB byte triples cross the ABI.
         colors = cells.map { |cell| rgb(cell.style.fg) }
         rows = Array.new(area.height) { " " * area.width }
-        result = Tachyonfx.fade_rgb(rows, colors, @rgb, @duration_ms, elapsed_ms)
+        result = Tachyonfx.fade_rgb(rows, colors.map { |color| color || [0, 0, 0] }, @rgb, @duration_ms, elapsed_ms)
         cells.each_with_index do |cell, index|
+          next unless colors[index]
+
           cell = cell.set_fg(Ratatui::Color.rgb(*result[index]))
           target.set_cell(area.x + index % area.width, area.y + index / area.width, cell)
         end
@@ -41,9 +49,7 @@ module Ratatui
         if string.match?(/\A#[0-9a-f]{6}\z/i)
           return string.delete_prefix("#").scan(/../).map { |byte| byte.to_i(16) }
         end
-        named = { "Black" => [0, 0, 0], "Red" => [255, 0, 0], "Green" => [0, 128, 0],
-                  "Blue" => [0, 0, 255], "White" => [255, 255, 255] }
-        named.fetch(string) { raise ArgumentError, "fade input needs RGB or supported named colors" }
+        NAMED_RGB[string]
       end
     end
   end
