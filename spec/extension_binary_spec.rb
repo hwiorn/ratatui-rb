@@ -118,7 +118,7 @@ RSpec.describe "Optional native binary packages" do
     expect(workflow.fetch("on").fetch("push").fetch("tags")).to include("optional-native-v*")
     jobs = workflow.fetch("jobs")
     commands = jobs.values.flat_map { |job| job.fetch("steps").filter_map { |step| step["run"] } }.join("\n")
-    expect(commands).to include('GITHUB_REF_NAME', 'ratatui-rb', '0.6.3', 'verify_extension_native.rb')
+    expect(commands).to include('GITHUB_REF_NAME', 'ratatui-rb', '0.6.4', 'verify_extension_native.rb')
     expect(commands).not_to include('gem install ratatui-rb --version "~> 0.6"')
   end
 

@@ -2,6 +2,8 @@ module Ratatui
   module Tachyonfx
     VERSION: String
     def self.fade_rgb: (Array[String] rows, Array[Array[Integer]] colors, Array[Integer] destination, Integer duration_ms, Integer elapsed_ms) -> Array[Array[Integer]]
+    # Takes and returns the packed form of Ratatui::Buffer#foregrounds.
+    def self.fade_foregrounds: (String packed, Array[Integer] destination, Integer duration_ms, Integer elapsed_ms) -> String
     class FadeTo
       def initialize: (Array[Integer] rgb, duration_ms: Integer) -> void
       def render: (untyped target, Rect area, elapsed_ms: Integer) -> self

@@ -295,6 +295,25 @@ impl RFrame {
         Ok(())
     }
 
+    fn foregrounds(ruby: &Ruby, rb_self: &Self, area: &RRect) -> Result<magnus::RString, Error> {
+        let packed = rb_self
+            .with_buffer(ruby, |buffer| crate::buffer::foregrounds(ruby, buffer, area.0))?;
+        Ok(ruby.str_from_slice(&packed))
+    }
+
+    fn set_foregrounds(
+        ruby: &Ruby,
+        rb_self: &Self,
+        area: &RRect,
+        packed: magnus::RString,
+    ) -> Result<(), Error> {
+        // SAFETY: no Ruby code runs while the bytes are borrowed.
+        let packed = unsafe { packed.as_slice() };
+        rb_self.with_buffer(ruby, |buffer| {
+            crate::buffer::set_foregrounds(ruby, buffer, area.0, packed)
+        })
+    }
+
     fn content(ruby: &Ruby, rb_self: &Self) -> Result<magnus::RArray, Error> {
         let ptr = rb_self.frame_ptr(ruby)?;
         let cells = {
@@ -1100,6 +1119,8 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     frame.define_method("set_cell_style", method!(RFrame::set_cell_style, 3))?;
     frame.define_method("set_cell", method!(RFrame::set_cell, 3))?;
     frame.define_method("set_string", method!(RFrame::set_string, -1))?;
+    frame.define_method("foregrounds", method!(RFrame::foregrounds, 1))?;
+    frame.define_method("set_foregrounds", method!(RFrame::set_foregrounds, 2))?;
     frame.define_method("content", method!(RFrame::content, 0))?;
 
     let terminal = module.define_class("Terminal", object)?;

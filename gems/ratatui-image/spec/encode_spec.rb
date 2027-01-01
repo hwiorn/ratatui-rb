@@ -136,4 +136,22 @@ RSpec.describe Ratatui::Image do
       .to raise_error(ArgumentError, /decoded image exceeds pixel limit/)
   end
 
+  # allium: docs/requirements/extension-hotpaths.allium default encode-concurrency
+  it "lets other threads run while it encodes" do
+    rows = ("\0".b + "\x40\x80\xC0".b * 1500) * 1500
+    chunk = ->(type, data) { [data.bytesize].pack("N") + type + data + [Zlib.crc32(type + data)].pack("N") }
+    large = "\x89PNG\r\n\x1a\n".b + chunk.("IHDR", [1500, 1500, 8, 2, 0, 0, 0].pack("NNCCCCC")) +
+            chunk.("IDAT", Zlib.deflate(rows, 1)) + chunk.("IEND", "")
+    clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+    ticks = []
+    running = true
+    ticker = Thread.new { (ticks << clock.call; sleep 0.001) while running }
+    sleep 0.01 while ticks.empty?
+    started = clock.call
+    described_class.encode(large, "sixel", 20, 10, 1)
+    finished = clock.call
+    running = false
+    ticker.join
+    expect(ticks.count { |at| at.between?(started, finished) }).to be >= 5
+  end
 end

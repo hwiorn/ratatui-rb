@@ -56,4 +56,49 @@ RSpec.describe Ratatui::Tachyonfx do
     expect { described_class.fade_rgb(["a"], [[0, 0, 0]], [0, 0, 0], 100, 2**32) }.to raise_error(RangeError)
   end
 
+  # allium: docs/requirements/extension-hotpaths.allium default fade-cost
+  it "gives every cell the color of a cell by cell fade" do
+    known = { black: [0, 0, 0], red: [255, 0, 0], green: [0, 128, 0], blue: [0, 0, 255], white: [255, 255, 255] }
+    kept = [:reset, :yellow, :magenta, :cyan, :gray, :dark_gray, :light_blue, Ratatui::Color.indexed(1)]
+    area = Ratatui::Rect.new(2, 1, 9, 3)
+    sources = Array.new(27) do |index|
+      case index % 3
+      when 0 then known.to_a[index / 3 % known.size]
+      when 1 then [kept[index / 3 % kept.size], nil]
+      else [Ratatui::Color.rgb(index * 9, 255 - index, index), [index * 9, 255 - index, index]]
+      end
+    end
+    [0, 1, 250, 999, 1000, 5000].each do |elapsed|
+      buffer = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 12, 5), Ratatui::Cell.new("#").set_fg(:red).set_bg(:blue))
+      sources.each_with_index { |(color, _), i| buffer.set_cell(2 + i % 9, 1 + i / 9, Ratatui::Cell.new("x").set_fg(color)) }
+      before = buffer.content
+      Ratatui::Tachyonfx::FadeTo.new([10, 200, 90], duration_ms: 1000).render(buffer, area, elapsed_ms: elapsed)
+      sources.each_with_index do |(_, rgb), i|
+        x, y = 2 + i % 9, 1 + i / 9
+        expected = before[y * 12 + x].style.fg
+        expected = Ratatui::Color.rgb(*described_class.fade_rgb(["a"], [rgb], [10, 200, 90], 1000, elapsed)[0]) if rgb
+        expect(buffer.cell(x, y).style.fg).to eq(expected), "cell #{i} at #{elapsed}"
+        expect(buffer.cell(x, y).symbol).to eq("x")
+      end
+      outside = (0...60).reject { |i| (2...11).cover?(i % 12) && (1...4).cover?(i / 12) }
+      expect(outside.map { |i| buffer.content[i].style }).to eq(outside.map { |i| before[i].style })
+    end
+  end
+
+  it "does not allocate per cell" do
+    effect = Ratatui::Tachyonfx::FadeTo.new([0, 0, 0], duration_ms: 1000)
+    buffer = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 200, 50), Ratatui::Cell.new("x").set_fg(:red))
+    effect.render(buffer, buffer.area, elapsed_ms: 1)
+    before = GC.stat(:total_allocated_objects)
+    effect.render(buffer, buffer.area, elapsed_ms: 1)
+    expect(GC.stat(:total_allocated_objects) - before).to be < 50
+  end
+
+  it "fades a grid wider than one native row and rejects a target too small" do
+    buffer = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 3001, 1), Ratatui::Cell.new("x").set_fg(:black))
+    effect = Ratatui::Tachyonfx::FadeTo.new([1, 2, 3], duration_ms: 1)
+    effect.render(buffer, buffer.area, elapsed_ms: 1)
+    expect(buffer.foregrounds(buffer.area)).to eq([1, 1, 2, 3].pack("C4") * 3001)
+    expect { effect.render(buffer, Ratatui::Rect.new(0, 0, 1, 2), elapsed_ms: 1) }.to raise_error(ArgumentError)
+  end
 end

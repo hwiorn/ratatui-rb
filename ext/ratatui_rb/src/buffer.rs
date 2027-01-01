@@ -7,12 +7,14 @@
 
 use std::cell::RefCell;
 use std::mem::{size_of, size_of_val};
+use std::ops::Range;
 
-use magnus::{function, method, prelude::*, DataTypeFunctions, Error, IntoValue, RModule, Ruby, TypedData, Value};
+use magnus::{function, method, prelude::*, DataTypeFunctions, Error, IntoValue, RModule, RString, Ruby, TypedData, Value};
 use rb_sys::tracking_allocator::ManuallyTracked;
 use ratatui::buffer::{Buffer, Cell, CellDiffOption};
 use ratatui::crossterm::terminal::MAX_SCREEN_CELLS;
 use ratatui::layout::Rect;
+use ratatui::style::Color;
 use ratatui::text::Span;
 
 use crate::geometry::RRect;
@@ -232,6 +234,105 @@ fn copy_viewport(
     Ok((removed, added))
 }
 
+/// Bytes of a cell in the packed form of `foregrounds`: a kind and its value.
+const PACKED_COLOR: usize = 4;
+
+/// The named colors in the order of their ANSI numbers.
+const ANSI_COLORS: [Color; 16] = [
+    Color::Black,
+    Color::Red,
+    Color::Green,
+    Color::Yellow,
+    Color::Blue,
+    Color::Magenta,
+    Color::Cyan,
+    Color::Gray,
+    Color::DarkGray,
+    Color::LightRed,
+    Color::LightGreen,
+    Color::LightYellow,
+    Color::LightBlue,
+    Color::LightMagenta,
+    Color::LightCyan,
+    Color::White,
+];
+
+fn pack_color(color: Color) -> [u8; PACKED_COLOR] {
+    match color {
+        Color::Reset => [0; PACKED_COLOR],
+        Color::Rgb(red, green, blue) => [1, red, green, blue],
+        Color::Indexed(index) => [3, 0, 0, index],
+        named => {
+            let number = ANSI_COLORS.iter().position(|&color| color == named);
+            [2, 0, 0, number.map_or(0, |number| number as u8)]
+        }
+    }
+}
+
+fn unpack_color(packed: &[u8]) -> Option<Color> {
+    match *packed {
+        [0, ..] => Some(Color::Reset),
+        [1, red, green, blue] => Some(Color::Rgb(red, green, blue)),
+        [2, _, _, number] => ANSI_COLORS.get(usize::from(number)).copied(),
+        [3, _, _, index] => Some(Color::Indexed(index)),
+        _ => None,
+    }
+}
+
+fn check_inside(ruby: &Ruby, buffer: &Buffer, area: Rect) -> Result<(), Error> {
+    let inside = area.x >= buffer.area.x
+        && area.y >= buffer.area.y
+        && u32::from(area.x) + u32::from(area.width) <= u32::from(buffer.area.right())
+        && u32::from(area.y) + u32::from(area.height) <= u32::from(buffer.area.bottom());
+    if inside || area.is_empty() {
+        return Ok(());
+    }
+    Err(Error::new(ruby.exception_arg_error(), format!("area {area} is outside the buffer area")))
+}
+
+/// Where the cells of each row of a nonempty `area` are in the buffer.
+fn row_ranges(buffer: &Buffer, area: Rect) -> impl Iterator<Item = Range<usize>> {
+    let stride = usize::from(buffer.area.width);
+    let first = if area.is_empty() { 0 } else { buffer.index_of(area.x, area.y) };
+    let rows = if area.is_empty() { 0 } else { usize::from(area.height) };
+    (0..rows).map(move |row| {
+        let start = first + row * stride;
+        start..start + usize::from(area.width)
+    })
+}
+
+pub(crate) fn foregrounds(ruby: &Ruby, buffer: &Buffer, area: Rect) -> Result<Vec<u8>, Error> {
+    check_inside(ruby, buffer, area)?;
+    let mut packed = Vec::with_capacity(area.area() as usize * PACKED_COLOR);
+    for row in row_ranges(buffer, area) {
+        packed.extend(buffer.content[row].iter().flat_map(|cell| pack_color(cell.fg)));
+    }
+    Ok(packed)
+}
+
+pub(crate) fn set_foregrounds(
+    ruby: &Ruby,
+    buffer: &mut Buffer,
+    area: Rect,
+    packed: &[u8],
+) -> Result<(), Error> {
+    check_inside(ruby, buffer, area)?;
+    let invalid = |message| Error::new(ruby.exception_arg_error(), message);
+    if packed.len() != area.area() as usize * PACKED_COLOR {
+        return Err(invalid("expected four color bytes per cell"));
+    }
+    if packed.chunks_exact(PACKED_COLOR).any(|color| unpack_color(color).is_none()) {
+        return Err(invalid("unknown packed color"));
+    }
+    let mut colors = packed.chunks_exact(PACKED_COLOR).filter_map(unpack_color);
+    for row in row_ranges(buffer, area) {
+        for (cell, color) in buffer.content[row].iter_mut().zip(&mut colors) {
+            cell.fg = color;
+        }
+    }
+    Ok(())
+}
+
 impl RBuffer {
     fn with_symbols(buffer: Buffer, symbols: usize) -> Self {
         let charge = ManuallyTracked::new(grid_bytes(&buffer) + symbols);
@@ -329,6 +430,17 @@ impl RBuffer {
         let style = style_from_value(ruby, style)?;
         rb_self.0.borrow_mut().set_style(area.0, style);
         Ok(())
+    }
+
+    fn foregrounds(ruby: &Ruby, rb_self: &Self, area: &RRect) -> Result<RString, Error> {
+        let packed = foregrounds(ruby, &rb_self.0.borrow(), area.0)?;
+        Ok(ruby.str_from_slice(&packed))
+    }
+
+    fn set_foregrounds(ruby: &Ruby, rb_self: &Self, area: &RRect, packed: RString) -> Result<(), Error> {
+        // SAFETY: no Ruby code runs while the bytes are borrowed.
+        let packed = unsafe { packed.as_slice() };
+        set_foregrounds(ruby, &mut rb_self.0.borrow_mut(), area.0, packed)
     }
 
     fn copy_viewport_to(
@@ -439,6 +551,8 @@ pub fn init(ruby: &Ruby, module: &RModule) -> Result<(), Error> {
     buffer.define_method("set_string", method!(RBuffer::set_string, 4))?;
     buffer.define_method("set_style", method!(RBuffer::set_style, 2))?;
     buffer.define_method("set_cell", method!(RBuffer::set_cell, 3))?;
+    buffer.define_method("foregrounds", method!(RBuffer::foregrounds, 1))?;
+    buffer.define_method("set_foregrounds", method!(RBuffer::set_foregrounds, 2))?;
     buffer.define_method("copy_viewport_to", method!(RBuffer::copy_viewport_to, 4))?;
     buffer.define_method("resize", method!(RBuffer::resize, 1))?;
     buffer.define_method("reset", method!(RBuffer::reset, 0))?;

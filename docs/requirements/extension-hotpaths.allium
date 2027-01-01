@@ -2,3 +2,6 @@
 default scroll-equivalence: ScrollView emits cells with styles, metadata and clipping → any fast path produces identical Buffer/Frame cells and never writes outside viewport or target bounds
 default styled-equivalence: TextArea styled rows keep grapheme symbols, selection and per-cell styles → performance changes must preserve displayed cells and cursor positions
 default native-copy: source Buffer, destination Frame or Buffer, viewport Rect and cell offsets → copy only intersecting cells in one native call, preserve full Cell value including style and diff metadata, blank partial wide glyphs, reject invalid dimensions before writes
+default foreground-exchange: an area inside a Frame or Buffer → foregrounds returns four bytes per cell in rows (0 default, 1 RGB, 2 named with its ANSI number, 3 indexed), set_foregrounds writes the same form back and changes nothing else, an area outside, a wrong length or an unknown kind raises ArgumentError before any write
+default fade-cost: FadeTo renders an area → at most one read and one write of the target, allocations do not grow with the number of cells, and every cell gets the color the former cell by cell render gave it
+default encode-concurrency: an image is encoded in one thread → other Ruby threads keep running while it is decoded, scaled and encoded

@@ -39,8 +39,10 @@ metrics by this low-level encoder; callers supply pre-sized image data.
 
 MIT. Linked dependencies ratatui-image and image retain their own licenses.
 
-Encoding currently holds the Ruby GVL; this API is synchronous. Limits do not
-constitute a latency guarantee. Pre-encode before the interactive draw loop.
+Encoding is synchronous for the calling thread and releases the Ruby GVL, so
+other Ruby threads keep running. An interrupt waits until the encode returns.
+Limits do not constitute a latency guarantee. Encode in another thread or
+before the interactive draw loop.
 
 The required Cell diff metadata is present in published core ratatui-rb 0.6.1.
 Source installation requires Rust and Ruby development headers; platform

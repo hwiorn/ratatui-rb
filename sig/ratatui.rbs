@@ -194,6 +194,10 @@ module Ratatui
     def set_string: (Integer x, Integer y, String string, Style style) -> void
     def set_style: (Rect area, Style style) -> void
     def set_cell: (Integer x, Integer y, Cell cell) -> void
+    # Four bytes per cell in rows: 0 for the default color, 1 with red, green and
+    # blue, 2 with a named color's ANSI number last, 3 with a palette index last.
+    def foregrounds: (Rect area) -> String
+    def set_foregrounds: (Rect area, String packed) -> void
     def copy_viewport_to: (Frame | Buffer target, Rect area, Integer offset_x, Integer offset_y) -> void
     def resize: (Rect area) -> void
     def reset: () -> void
@@ -279,6 +283,10 @@ module Ratatui
     # Writes the cell at (x, y), replacing what was drawn there. Raises
     # ArgumentError outside the area and TypeError when the value is not a cell.
     def set_cell: (Integer x, Integer y, Cell cell) -> void
+    # Four bytes per cell in rows: 0 for the default color, 1 with red, green and
+    # blue, 2 with a named color's ANSI number last, 3 with a palette index last.
+    def foregrounds: (Rect area) -> String
+    def set_foregrounds: (Rect area, String packed) -> void
     # Writes a string at (x, y) with an optional style. Raises ArgumentError
     # outside the area.
     def set_string: (Integer x, Integer y, String string, ?Style style) -> void

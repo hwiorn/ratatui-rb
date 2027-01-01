@@ -14,4 +14,14 @@ Native copy result (2027-01-02, neb Ruby 4.0.1, c720cbc against this change, thr
 
 Differences from the slice above: the copy clips to the target instead of rejecting, as `native-copy` asks, and clones the source only when it is also the target, since otherwise the borrows cannot alias. The styled TextArea row is drawn as at most three runs (before, in and after the selection). Equality is checked against the former cell by cell copy for 2700 positions, sizes and offsets.
 
-Needs core 0.6.4 (`ratatui-tui-widgets` 0.1.2 requires it). The image and tachyonfx 0.1.2 binaries (0.1.1 with the author corrected, never published) keep being verified against core 0.6.3.
+Needs core 0.6.4 (`ratatui-tui-widgets` 0.1.2 requires it). The image and tachyonfx 0.1.2 binaries (0.1.1 with the author corrected, never published) are verified against core 0.6.4, which tachyonfx needs for its bulk colors.
+
+Bulk colors and encoding without the GVL (2027-01-02, neb Ruby 4.0.1, `benchmark/extension_native_hotpaths.rb`, one run before and one after):
+
+| path | before | after |
+|---|---|---|
+| FadeTo 80x24 | 5093us, 32744 allocations | 42us, 2 allocations |
+| Sixel encode 1000x1000, longest pause of another thread | 91.8ms of 90.8ms | 7.3ms of 83.9ms |
+| Kitty encode 1000x1000, longest pause of another thread | 30.5ms of 29.6ms | 10.1ms of 24.1ms |
+
+FadeTo reads and writes the target once through `foregrounds` and `set_foregrounds`; the former per cell result is the oracle in its spec. The pause that is left is the Ruby side of ProtocolImage, which parses the packet and builds the cells. Drawing an encoded image stays cell by cell (about 110us for 40x20, 2 allocations): `copy_viewport_to` would blank its symbols, whose escape sequences measure wider than the view.

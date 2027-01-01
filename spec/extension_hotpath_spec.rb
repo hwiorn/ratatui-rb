@@ -114,3 +114,67 @@ RSpec.describe "Ratatui::Buffer#copy_viewport_to" do
     expect(ObjectSpace.memsize_of(target)).to eq(before)
   end
 end
+
+# allium: docs/requirements/extension-hotpaths.allium default foreground-exchange
+RSpec.describe "Foreground colors in bulk" do
+  def rect(...) = Ratatui::Rect.new(...)
+
+  colors = [
+    [nil, [0, 0, 0, 0]], [:reset, [0, 0, 0, 0]], [Ratatui::Color.rgb(1, 2, 3), [1, 1, 2, 3]],
+    [:black, [2, 0, 0, 0]], [:red, [2, 0, 0, 1]], [:green, [2, 0, 0, 2]], [:yellow, [2, 0, 0, 3]],
+    [:blue, [2, 0, 0, 4]], [:magenta, [2, 0, 0, 5]], [:cyan, [2, 0, 0, 6]], [:gray, [2, 0, 0, 7]],
+    [:dark_gray, [2, 0, 0, 8]], [:light_red, [2, 0, 0, 9]], [:light_green, [2, 0, 0, 10]],
+    [:light_yellow, [2, 0, 0, 11]], [:light_blue, [2, 0, 0, 12]], [:light_magenta, [2, 0, 0, 13]],
+    [:light_cyan, [2, 0, 0, 14]], [:white, [2, 0, 0, 15]], [Ratatui::Color.indexed(200), [3, 0, 0, 200]]
+  ]
+
+  it "reads and writes back every kind of color" do
+    row = Ratatui::Buffer.empty(rect(4, 2, colors.size, 1))
+    colors.each_with_index do |(color, _), x|
+      cell = Ratatui::Cell.new("x")
+      row.set_cell(4 + x, 2, color ? cell.set_fg(color) : cell)
+    end
+    packed = row.foregrounds(row.area)
+    expect(packed.encoding).to eq(Encoding::BINARY)
+    expect(packed.bytes.each_slice(4).to_a).to eq(colors.map(&:last))
+
+    copy = Ratatui::Buffer.filled(row.area, Ratatui::Cell.new("y").set_bg(:blue))
+    copy.set_foregrounds(copy.area, packed)
+    expect(copy.content.map { |cell| cell.style.fg }).to eq(row.content.map { |cell| cell.style.fg })
+    expect(copy.content.map(&:symbol).uniq).to eq(["y"])
+    expect(copy.content.map { |cell| cell.style.bg }.uniq).to eq([Ratatui::Color.named(:blue)])
+  end
+
+  it "touches only the asked part, in rows, of a frame" do
+    terminal = Ratatui::Terminal.test(3, 2)
+    red = [2, 0, 0, 1].pack("C4")
+    terminal.draw do |frame|
+      frame.set_foregrounds(rect(1, 0, 2, 2), red + [1, 9, 8, 7].pack("C4") + red + red)
+      expect(frame.foregrounds(rect(2, 0, 1, 2)).bytes).to eq([1, 9, 8, 7, 2, 0, 0, 1])
+      expect(frame.foregrounds(rect(0, 0, 1, 2)).bytes).to eq([0] * 8)
+      expect(frame.foregrounds(rect(0, 0, 0, 0))).to eq("")
+    end
+    expect(terminal.cell(2, 0).style.fg).to eq(Ratatui::Color.rgb(9, 8, 7))
+  end
+
+  it "rejects an area outside, a wrong length and an unknown kind before it writes" do
+    buffer = Ratatui::Buffer.empty(rect(1, 1, 2, 1))
+    good = [1, 5, 5, 5].pack("C4")
+    [rect(0, 1, 2, 1), rect(1, 1, 3, 1), rect(1, 0, 1, 2), rect(65_534, 1, 1, 1)].each do |area|
+      expect { buffer.foregrounds(area) }.to raise_error(ArgumentError)
+      expect { buffer.set_foregrounds(area, good * (area.width * area.height)) }.to raise_error(ArgumentError)
+    end
+    ["", good, good * 3, good + "\x04\0\0\0".b, good + [2, 0, 0, 16].pack("C4")].each do |packed|
+      expect { buffer.set_foregrounds(buffer.area, packed) }.to raise_error(ArgumentError)
+    end
+    expect { buffer.set_foregrounds(buffer.area, nil) }.to raise_error(TypeError)
+    expect(buffer.foregrounds(buffer.area).bytes.uniq).to eq([0])
+  end
+
+  it "rejects a frame kept after its draw block" do
+    kept = nil
+    Ratatui::Terminal.test(1, 1).draw { |frame| kept = frame }
+    expect { kept.foregrounds(rect(0, 0, 1, 1)) }.to raise_error(RuntimeError)
+    expect { kept.set_foregrounds(rect(0, 0, 1, 1), "\0" * 4) }.to raise_error(RuntimeError)
+  end
+end
