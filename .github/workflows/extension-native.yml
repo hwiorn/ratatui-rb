@@ -2,6 +2,8 @@
 name: Optional native binary gems
 'on':
   workflow_dispatch: {}
+  push:
+    branches: [postrelease/native-binaries-hardening]
 permissions:
   contents: read
 jobs:
