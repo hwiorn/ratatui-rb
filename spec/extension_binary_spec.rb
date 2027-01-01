@@ -98,8 +98,17 @@ RSpec.describe "Optional native binary packages" do
   it "pins the follow-up core and changed extension release versions" do
     require_relative "../lib/ratatui/version"
     expect(Ratatui::VERSION).to eq("0.6.4")
-    { "image" => "0.1.1", "tachyonfx" => "0.1.1", "textarea" => "0.1.2", "tui-widgets" => "0.1.2" }.each do |name, version|
+    { "image" => "0.1.2", "tachyonfx" => "0.1.2", "textarea" => "0.1.2", "tui-widgets" => "0.1.2" }.each do |name, version|
       expect(Gem::Specification.load("gems/ratatui-#{name}/ratatui-#{name}.gemspec").version.to_s).to eq(version)
+    end
+  end
+
+  it "names the same author in every gem" do
+    gemspecs = Dir["*.gemspec"] + Dir["gems/*/*.gemspec"]
+    expect(gemspecs.size).to eq(7)
+    gemspecs.each do |path|
+      spec = Dir.chdir(File.dirname(path)) { Gem::Specification.load(File.basename(path)) }
+      expect([spec.authors, Array(spec.email)]).to eq([["Tim Lee"], ["hwiorn@gmail.com"]]), path
     end
   end
 

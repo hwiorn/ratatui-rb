@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 Gem::Specification.new do |spec|
   spec.name = "ratatui-tachyonfx"
-  spec.version = "0.1.1"
-  spec.authors = ["ratatui-rb contributors"]
+  spec.version = "0.1.2"
+  spec.authors = ["Tim Lee"]
+  spec.email = ["hwiorn@gmail.com"]
   spec.summary = "Value-based tachyonfx effects for ratatui-rb"
   spec.description = "An independent native extension with a stateless foreground fade and a Ruby value bridge."
   spec.homepage = "https://github.com/hwiorn/ratatui-rb"

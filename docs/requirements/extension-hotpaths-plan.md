@@ -14,4 +14,4 @@ Native copy result (2027-01-02, neb Ruby 4.0.1, c720cbc against this change, thr
 
 Differences from the slice above: the copy clips to the target instead of rejecting, as `native-copy` asks, and clones the source only when it is also the target, since otherwise the borrows cannot alias. The styled TextArea row is drawn as at most three runs (before, in and after the selection). Equality is checked against the former cell by cell copy for 2700 positions, sizes and offsets.
 
-Needs core 0.6.4 (`ratatui-tui-widgets` 0.1.2 requires it). The image and tachyonfx 0.1.1 binaries keep being verified against core 0.6.3.
+Needs core 0.6.4 (`ratatui-tui-widgets` 0.1.2 requires it). The image and tachyonfx 0.1.2 binaries (0.1.1 with the author corrected, never published) keep being verified against core 0.6.3.

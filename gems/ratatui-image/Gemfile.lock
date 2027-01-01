@@ -7,7 +7,7 @@ PATH
 PATH
   remote: .
   specs:
-    ratatui-image (0.1.1)
+    ratatui-image (0.1.2)
       ratatui-rb (~> 0.6)
       rb_sys (~> 0.9.128)
 
