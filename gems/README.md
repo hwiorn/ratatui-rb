@@ -8,15 +8,16 @@ one contract, one review and one CI workflow.
 |-----|----------|------|------------|-------|
 | `ratatui-spinner` | `ratatui/ratatui-spinner` | pure Ruby | `Frame#set_cell` | done |
 | `ratatui-textarea` | `ratatui/ratatui-textarea` | pure Ruby | `Frame#set_string` | done |
-| `ratatui-tui-widgets` | `ratatui/tui-widgets` | pure Ruby | `Frame#set_cell`, `Frame#set_string` | done (card, popup, equalizer) |
-| `ratatui-interact` | `Brainwires/ratatui-interact` | pure Ruby | none (focus and mouse layer) | done (framework) |
-| `ratatui-tachyonfx` | `tachyonfx/tachyonfx` | native | the core frame | designed, not built |
-| `ratatui-image` | `ratatui/ratatui-image` | native | the core frame | designed, not built |
+| `ratatui-tui-widgets` | `ratatui/tui-widgets` | pure Ruby | `Frame#set_cell`, `Frame#set_string` | initial subset (Card, Popup, Equalizer, BoxChar, BigText, TextPrompt, ScrollView, QRCode) |
+| `ratatui-interact` | `Brainwires/ratatui-interact` | pure Ruby | core cells/strings for controls | initial focus/mouse/router and control subset |
+| `ratatui-tachyonfx` | `tachyonfx/tachyonfx` | native | value-based core Frame bridge | initial foreground FadeTo |
+| `ratatui-image` | `ratatui/ratatui-image` | native | value-based core Frame bridge | initial PNG/JPEG Kitty/Sixel |
 
 A pure Ruby extension needs no Rust toolchain to install. An extension that
-has to be native (tachyonfx, ratatui-image) is built from the Cargo workspace
-at the repository root, so it links the same `ratatui-core` version as the
-core binding.
+has to be native (tachyonfx, ratatui-image) uses its own gem-local Cargo workspace and needs Rust plus Ruby development
+headers for source installation. Native gems do not depend on the monorepo root
+at installation time and do not share Rust ABI with core. These are scoped
+initial APIs, not complete upstream ports.
 
 ## The seam an extension draws with
 

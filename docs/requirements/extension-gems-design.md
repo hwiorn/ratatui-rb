@@ -30,7 +30,7 @@ Seam은 Ruby 수준에서 낸다. `Frame#set_cell`, `Frame#set_string`, `Frame#c
 |-----------|------|------|------|------|
 | ratatui-spinner | 0.4.18 | 순수 Ruby | 구현 완료 | 프레임 로직만 있음. `publish=false`라 vendored 소스 기준 |
 | ratatui-textarea | 0.9.5 | 순수 Ruby | 구현 완료 | 편집 상태기계. `ratatui-core 0.1.1`/`ratatui-widgets 0.3.1`로 현재 lock과 정확히 일치 |
-| tui-widgets | 0.7.12 | 순수 Ruby | 구현 완료(5/11) | `tui-scrollbar`/`tui-bar-graph`는 이미 바인딩된 core `Scrollbar`/`BarChart`와 중복이므로 제외. 나머지 8개는 뒤이은다 |
+| tui-widgets | 0.7.12 | 순수 Ruby | 초기 subset 8개 구현 | `tui-scrollbar`/`tui-bar-graph`는 이미 바인딩된 core `Scrollbar`/`BarChart`와 중복이므로 제외. Card/Popup/Equalizer/BoxChar/BigText/TextPrompt/ScrollView/QRCode 제공 |
 | ratatui-interact | 0.5.4 | 순수 Ruby | 구현 완료(계층) | focus/mouse 상태기계. optional `arboard`(X11/Wayland)는 기본 off |
 | tachyonfx | 0.25.3 | native | FadeTo 초기 subset 구현 | gem-local Cargo workspace; 값 기반 연동, core lock 변경 불필요 |
 | ratatui-image | 13.0.0-rc.4 | native | PNG/JPEG Kitty/Sixel 초기 subset 구현 | core 0.6.0 메타데이터 seam 필요; gem-local workspace |
