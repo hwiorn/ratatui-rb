@@ -2,7 +2,7 @@
 
 Measured on the existing neb-cloud Linux x86_64 instance with Ruby 3.1.2,
 release profile, using newly built source gems installed in a fresh temporary
-GEM_HOME. Remeasured installed artifacts at d3b8993 on 2027-01-01.
+GEM_HOME. Remeasured installed artifacts at 73453f6 on 2027-01-01.
 These are initial binding surfaces, not full upstream ports.
 
 | Installed extension | Installed .so bytes | Copy after strip, bytes |
@@ -29,10 +29,10 @@ extension gem_make.out under the temporary GEM_HOME recorded in
 
 ## Current acceptance evidence
 
-- Core at d3b8993: 613 examples, 0 failures, 2 pending (root-only inaccessible-file cases).
+- Core at 73453f6: 613 examples, 0 failures, 2 pending (root-only inaccessible-file cases).
 - Core type checks: script/check-types, 11 examples, 0 failures, TYPES OK.
 - Spinner 9, textarea 43, tui-widgets 78, interact 50, tachyonfx 6,
-  image 15 examples: 201 total, each with zero failures at d3b8993.
+  image 15 examples: 201 total, each with zero failures at 73453f6.
 - RBS validation and strict gem builds have passed for all six extension gems.
 - Source installation and real core Frame metadata integration passed outside
   the source checkout; no Rust pointers cross between shared objects.
@@ -54,6 +54,6 @@ extension gem_make.out under the temporary GEM_HOME recorded in
   tags, push and RubyGems publication only after acceptance; none has been
   pushed or published yet.
 
-Fresh verification logs: `/tmp/core-d3b8993.log`, `/tmp/extensions-d3b8993.log`;
+Fresh verification logs: `/tmp/core-73453f6.log`, `/tmp/extensions-73453f6.log`;
 updated source gem installation path marker `/tmp/ratatui-final-source-path`.
 Installed prompt overflow and default-foreground fade smoke calls passed.
