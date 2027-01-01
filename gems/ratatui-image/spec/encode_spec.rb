@@ -105,4 +105,17 @@ RSpec.describe Ratatui::Image do
     end
     expect(calls).to eq(0)
   end
+  # allium: default/input default/format
+  it "encodes valid JPEG bytes through both protocols" do
+    jpeg = File.binread(File.join(__dir__, "fixtures", "red.jpg"))
+    expect(described_class.encode(jpeg, "sixel", 2, 2, 19).join).to include("\eP")
+    packet = JSON.parse(described_class.encode_packet(jpeg, "kitty", 2, 2, 19))
+    expect(packet.fetch("cells").first.fetch("symbol")).to include("\e_G")
+  end
+
+  # allium: default/format
+  it "rejects an identifiable but unsupported GIF image" do
+    gif = File.binread(File.join(__dir__, "fixtures", "blue.gif"))
+    expect { described_class.encode(gif, "sixel", 2, 2, 19) }.to raise_error(ArgumentError, /only PNG and JPEG/)
+  end
 end
