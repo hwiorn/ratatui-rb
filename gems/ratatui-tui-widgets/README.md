@@ -23,11 +23,17 @@ This release carries eight of the widgets of the collection, ported to Ruby:
 `prompt.render(frame, area)` explicitly. Pasted newlines become spaces.
 `reset` restores the initial value.
 
-`QRCode.new(text)` uses rqrcode 2.2 (Ruby 3.1 compatible). `code.size` includes
-a four-module quiet zone. Render with `code.render(frame, area)`; an area
-smaller than `code.size` in either dimension is rejected before any writes.
-One terminal cell represents each module. Terminal cell aspect ratios vary,
-so this is a cell rendering API, not a guarantee of scanner readability. `tui-bar-graph` and `tui-scrollbar` are left out because `ratatui-rb`
+`QRCode.new(text)` uses rqrcode 2.2 (Ruby 3.1 compatible). `code.size` is the
+module width including a four-module quiet zone; `code.height` is the required
+terminal row count. The default `:halfblocks` mode packs two module rows into
+each terminal cell, approximating square modules on typical terminal fonts.
+Use `mode: :cells` for the original one-module-per-cell representation.
+Render with `code.render(frame, area)`. A footprint outside the target or an
+undersized area raises ArgumentError before writes. Invalid/oversized text
+also raises ArgumentError. Error correction remains fixed at :m and colors
+black/white; color inversion is not currently exposed.
+
+`tui-bar-graph` and `tui-scrollbar` are left out because `ratatui-rb`
 already binds the `BarChart` and the `Scrollbar` of the core library.
 
 ## Installation

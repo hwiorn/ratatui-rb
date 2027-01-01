@@ -4,20 +4,20 @@ require "spec_helper"
 RSpec.describe "QRCode" do
   it "matches the reference encoder modules" do
     require "rqrcode"
-    code = Ratatui::Widgets::QRCode.new("hello")
+    code = Ratatui::Widgets::QRCode.new("hello", mode: :cells)
     expect(code.modules).to eq(RQRCode::QRCode.new("hello", level: :m).modules)
     expect(code.size).to eq(code.modules.length + 8)
   end
 
   it "does not expose mutable internal modules" do
-    code = Ratatui::Widgets::QRCode.new("hello")
+    code = Ratatui::Widgets::QRCode.new("hello", mode: :cells)
     modules = code.modules
     modules[0].clear
     expect(code.modules[0].length).to eq(code.size - 8)
   end
 
   it "renders a quiet zone and preserves outside cells" do
-    code = Ratatui::Widgets::QRCode.new("hello")
+    code = Ratatui::Widgets::QRCode.new("hello", mode: :cells)
     size = code.size
     target = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, size + 4, size + 2), Ratatui::Cell.new("#"))
     code.render(target, Ratatui::Rect.new(2, 1, size, size))
@@ -28,16 +28,43 @@ RSpec.describe "QRCode" do
   end
 
   it "rejects insufficient area before writing any cell" do
-    code = Ratatui::Widgets::QRCode.new("hello")
+    code = Ratatui::Widgets::QRCode.new("hello", mode: :cells)
     target = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 5, 5), Ratatui::Cell.new("#"))
     expect { code.render(target, target.area) }.to raise_error(ArgumentError)
     expect(target.lines).to eq(Array.new(5, "#####"))
   end
 
   it "renders through a real frame" do
-    code = Ratatui::Widgets::QRCode.new("hello")
+    code = Ratatui::Widgets::QRCode.new("hello", mode: :cells)
     terminal = Ratatui::Terminal.test(code.size, code.size)
     terminal.draw { |frame| code.render(frame, frame.area) }
     expect(terminal.cell(4, 4).style.bg).to eq(Ratatui::Color.named(:black))
+  end
+  it "packs two module rows into each default terminal row" do
+    code = Ratatui::Widgets::QRCode.new("hello")
+    expect(code.height).to eq((code.size + 1) / 2)
+    target = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, code.size, code.height))
+    code.render(target, target.area)
+    code.size.times do |x|
+      code.height.times do |y|
+        pixels = [y * 2, y * 2 + 1].map do |row|
+          row >= 4 && row < code.size - 4 && x >= 4 && x < code.size - 4 && code.modules[row - 4][x - 4]
+        end
+        expected = pixels[0] ? (pixels[1] ? "█" : "▀") : (pixels[1] ? "▄" : " ")
+        expect(target.cell(x, y).symbol).to eq(expected)
+      end
+    end
+  end
+
+  it "rejects an offset footprint outside its target atomically" do
+    code = Ratatui::Widgets::QRCode.new("hello")
+    target = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, code.size, code.size), Ratatui::Cell.new("#"))
+    expect { code.render(target, Ratatui::Rect.new(1, 0, code.size, code.size)) }.to raise_error(ArgumentError)
+    expect(target.cell(1, 0).symbol).to eq("#")
+  end
+
+  it "exposes encoder input errors as ArgumentError" do
+    expect { Ratatui::Widgets::QRCode.new(nil) }.to raise_error(ArgumentError)
+    expect { Ratatui::Widgets::QRCode.new("x" * 5000) }.to raise_error(ArgumentError)
   end
 end

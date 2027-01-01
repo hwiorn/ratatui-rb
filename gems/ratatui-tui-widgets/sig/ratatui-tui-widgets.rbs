@@ -61,7 +61,8 @@ module Ratatui
 
     class QRCode
       QUIET_ZONE: Integer
-      def initialize: (String text) -> void
+      def initialize: (String text, ?mode: Symbol) -> void
+      def height: () -> Integer
       def modules: () -> Array[Array[bool]]
       def size: () -> Integer
       def render: (untyped target, Rect area) -> self
