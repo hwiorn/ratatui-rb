@@ -787,3 +787,18 @@ RSpec.describe "TextArea CRLF seam normalization" do
     end
   end
 end
+
+RSpec.describe "TextArea owned document snapshots" do
+  it "does not share constructor strings and keeps escaped line references mutable" do
+    input = +"ab"
+    text = Ratatui::TextArea.new([input])
+    input.replace("outside")
+    expect(text.text).to eq("ab")
+    escaped = text.lines
+    escaped.first.replace("changed")
+    text.insert_str("x")
+    text.undo
+    expect(text.text).to eq("changed")
+    expect { text.lines.first.replace("again") }.not_to raise_error
+  end
+end

@@ -6,3 +6,4 @@ default word-layout: a word or whitespace exceeds a row width → split only at 
 default selection-edit: content is changed except a translated line join → cancel selection; line joins translate and snap endpoints to the end of a joined grapheme
 default empty-cursor: cursor_position receives an empty rectangle → raise ArgumentError because no visible cell coordinate exists
 default viewport-work: rendering or querying the cursor at the start of a large document → wrap only logical rows needed for cursor and visible viewport; document-end navigation remains correct
+default owned-document: caller mutates constructor strings → editor content is unchanged; lines returns mutable live content and permanently enables conservative escaped-state snapshot validation

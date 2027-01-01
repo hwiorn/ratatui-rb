@@ -15,7 +15,8 @@ module Ratatui
   #   terminal.draw { |frame| editor.render(frame, frame.area) }
   class TextArea
     def initialize(lines = [], word_wrap: false, line_numbers: false)
-      @lines = Array(lines).map { |line| line.to_s }
+      @lines = Array(lines).map { |line| line.to_s.dup.freeze }
+      @lines_escaped = false
       @lines = [""] if @lines.empty?
       @row = 0
       @col = 0
@@ -31,7 +32,13 @@ module Ratatui
     end
 
     # The lines of the text.
-    attr_reader :lines
+    def lines
+      unless @lines_escaped
+        @lines = @lines.map(&:dup)
+        @lines_escaped = true
+      end
+      @lines
+    end
 
     # The cursor position as a row and a column.
     def cursor
@@ -462,7 +469,9 @@ module Ratatui
 
     def edit(preserve_selection: false)
       before = snapshot
+      @lines = @lines.dup unless @lines_escaped
       yield
+      @lines.each(&:freeze) unless @lines_escaped
       content_changed = @lines != before[:lines]
       return unless content_changed || @row != before[:row] || @col != before[:col] || @anchor != before[:anchor]
 
@@ -512,6 +521,8 @@ module Ratatui
     def snapshot
       # Own immutable text for history, but reuse unchanged line snapshots.
       # Public mutable lines are compared by content, never retained as keys.
+      return { lines: @lines, row: @row, col: @col, anchor: @anchor&.dup } unless @lines_escaped
+
       unless @snapshot_lines == @lines
         previous = @snapshot_lines || []
         @snapshot_lines = @lines.each_with_index.map do |line, index|
@@ -522,7 +533,8 @@ module Ratatui
     end
 
     def restore(state)
-      @lines = state[:lines].map(&:dup)
+      @lines = @lines_escaped ? state[:lines].map(&:dup) : state[:lines].dup
+      @lines.each(&:freeze) unless @lines_escaped
       @row = state[:row]
       @col = state[:col]
       @anchor = state[:anchor]
