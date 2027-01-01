@@ -10,6 +10,7 @@ RSpec.describe "QRCode" do
     expect(code.size).to eq(code.modules.length + 8)
   end
 
+  # allium: default/encoding
   it "does not expose mutable internal modules" do
     code = Ratatui::Widgets::QRCode.new("hello", mode: :cells)
     modules = code.modules
