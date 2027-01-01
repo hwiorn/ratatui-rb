@@ -63,3 +63,6 @@ Do not replace tlruby Editor with this textarea on the basis of current benchmar
 This matrix records facts, not a claim of faithful port completion. Pinning source versions and mapping each supported behavior to upstream fixtures remains necessary for an upstream-parity claim.
 
 RB50 follow-up (unpublished): grapheme-boundary left/right and deletion, display-cell non-word wrapping/cursor, and vertical cursor snapping added with red/green regressions (57/0). Differential combining and ZWJ fixtures now match tlruby for tested layout/right/delete; long ASCII/CJK word policy differences remain. This is progress on selected fixtures, not exhaustive Unicode or upstream parity.
+
+## Edit-cycle comparison
+Same short-ASCII fixture and Ruby4.0.1; public `type x → backspace → layout/cursor` repeated, post-run text/rows/cursor equality asserted. Median us textarea/tlruby:1line28.71/3.94;100lines30.86/50.25;1000lines58.55/59.65. Both implementations accumulate their normal history; undo grouping policies differ, so this is not equal memory/undo semantics. Single-line input remains substantially slower in textarea. Raw `/tmp/extension-editor-edited.json`; no claim of adoption readiness.

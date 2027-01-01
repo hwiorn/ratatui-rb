@@ -38,7 +38,22 @@ results = { ruby: RUBY_DESCRIPTION, core: Ratatui::VERSION, comparison: "ASCII u
   results[:scenarios][count] = {
     equal_output: true,
     textarea: sample(n) { textarea.send(:visual_rows, area).first(height); textarea.cursor_position(area) },
-    tlruby: sample(n) { tlruby.window(height) }
+    tlruby: sample(n) { tlruby.window(height) },
+    textarea_edited: sample(50) do
+      textarea.insert_str("x")
+      textarea.delete_char
+      textarea.send(:visual_rows, area).first(height)
+      textarea.cursor_position(area)
+    end,
+    tlruby_edited: sample(50) do
+      tlruby.type("x")
+      tlruby.perform("tui.editor.deleteCharBackward")
+      tlruby.window(height)
+    end
   }
+  rows_after, cursor_after = tlruby.window(height)
+  raise "edited outputs differ" unless textarea.text == tlruby.text &&
+    textarea.send(:visual_rows, area).first(height).map { |row| row[:text] } == rows_after &&
+    textarea.cursor_position(area) == cursor_after
 end
 puts JSON.pretty_generate(results)
