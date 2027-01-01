@@ -1,0 +1,3 @@
+# Extension rendering cost RB52
+default scroll-equivalence: ScrollView emits cells with styles, metadata and clipping → any fast path produces identical Buffer/Frame cells and never writes outside viewport or target bounds
+default styled-equivalence: TextArea styled rows keep grapheme symbols, selection and per-cell styles → performance changes must preserve displayed cells and cursor positions
