@@ -62,4 +62,12 @@ RSpec.describe "Optional native binary packages" do
     expect(jobs.fetch("release").fetch("steps").none? { |step| step["run"].to_s.include?("gem push") }).to be(true)
   end
 
+  it "uses Ruby's configured make command on every build platform" do
+    %w[image tachyonfx].each do |name|
+      source = File.read("gems/ratatui-#{name}/Rakefile")
+      expect(source).to include('RbConfig::CONFIG.fetch("MAKE", "make")')
+      expect(source).not_to include('sh "make"')
+    end
+  end
+
 end

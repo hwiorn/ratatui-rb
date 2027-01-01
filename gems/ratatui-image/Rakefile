@@ -5,7 +5,7 @@ require "fileutils"
 task :compile do
   Dir.chdir("ext/ratatui_image") do
     sh RbConfig.ruby, "extconf.rb"
-    sh "make", "-j1"
+    sh RbConfig::CONFIG.fetch("MAKE", "make"), "-j1"
     FileUtils.cp("ratatui_image_rb.#{RbConfig::CONFIG.fetch("DLEXT")}", "../../lib/ratatui/")
   end
 end
