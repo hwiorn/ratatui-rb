@@ -48,7 +48,9 @@ release.
 
 - Known device string replies (`ESC ] <1..5 digits> ;` OSC, `ESC P>|` /
   `ESC P[01][$+]r` DCS, and `ESC _G` APC) are discarded without retaining their
-  bodies until BEL (for OSC) or ST (`ESC \`), and interrupt cleanly on control
+  bodies until BEL (for OSC) or ST (`ESC \`), except OSC 11: its RGB payload
+  retains at most 64 bytes and produces `Event::BackgroundColor` for valid
+  replies terminated by BEL or ST. Other replies interrupt cleanly on control
   bytes or a non-ST escape. Non-matching short prefixes replay as Alt keys and
   ordinary characters.
 

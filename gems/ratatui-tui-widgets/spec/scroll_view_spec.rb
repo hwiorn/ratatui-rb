@@ -94,4 +94,24 @@ RSpec.describe "ScrollView" do
     terminal.draw { |frame| view.render(frame, Ratatui::Rect.new(2, 0, 3, 1)) }
     expect(terminal.line(0)).to eq("  a")
   end
+  # allium: default/scroll-state
+  it "rejects noninteger scroll offsets without replacing valid state" do
+    [nil, 1.5, "1"].each do |bad|
+      expect { Ratatui::Widgets::ScrollViewState.new(x: bad) }.to raise_error(ArgumentError)
+      expect { Ratatui::Widgets::ScrollViewState.new(y: bad) }.to raise_error(ArgumentError)
+      state = Ratatui::Widgets::ScrollViewState.new(x: 2, y: 3)
+      expect { state.x = bad }.to raise_error(ArgumentError)
+      expect { state.y = bad }.to raise_error(ArgumentError)
+      expect([state.x, state.y]).to eq([2, 3])
+    end
+  end
+
+  it "clips vertically to target bounds without moving source rows" do
+    view = Ratatui::Widgets::ScrollView.new(2, 3)
+    3.times { |y| view.buffer.set_string(0, y, y.to_s * 2, Ratatui::Style.new) }
+    target = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 1, 2, 2), Ratatui::Cell.new("#"))
+    view.render(target, Ratatui::Rect.new(0, 0, 2, 3))
+    expect(target.lines).to eq(["11", "22"])
+  end
+
 end

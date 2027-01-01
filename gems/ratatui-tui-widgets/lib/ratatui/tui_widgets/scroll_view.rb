@@ -6,11 +6,23 @@ module Ratatui
   module Widgets
     # Independent, mutable offsets measured in terminal cells.
     class ScrollViewState
-      attr_accessor :x, :y
+      attr_reader :x, :y
 
       def initialize(x: 0, y: 0)
-        @x = x
-        @y = y
+        self.x = x
+        self.y = y
+      end
+
+      def x=(value)
+        raise ArgumentError, "scroll offset must be an integer" unless value.is_a?(Integer)
+
+        @x = value
+      end
+
+      def y=(value)
+        raise ArgumentError, "scroll offset must be an integer" unless value.is_a?(Integer)
+
+        @y = value
       end
     end
 

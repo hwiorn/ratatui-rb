@@ -54,4 +54,15 @@ RSpec.describe "Image cell metadata" do
     expect(Ratatui::Buffer.filled(Ratatui::Rect.new(3, 4, 2, 1), unit).lines).to eq(["xx"])
     expect(Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 0, 0), wide).content).to eq([])
   end
+  # allium: default/resize-width
+  it "rejects a resize that makes retained forced-width cells cross a row atomically" do
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 3, 1))
+    buffer.set_cell(1, 0, Ratatui::Cell.new("x").with_diff_option("width", 2))
+    expect { buffer.resize(Ratatui::Rect.new(0, 0, 2, 1)) }.to raise_error(ArgumentError)
+    expect(buffer.area.width).to eq(3)
+    expect(buffer.cell(1, 0).diff_width).to eq(2)
+    buffer.resize(Ratatui::Rect.new(0, 0, 4, 1))
+    expect(buffer.area.width).to eq(4)
+  end
+
 end

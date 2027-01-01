@@ -48,4 +48,12 @@ RSpec.describe Ratatui::Tachyonfx do
     expect(terminal.line(0)).to eq("abcd")
   end
 
+  it "clamps elapsed time and progresses each RGB channel at intermediate time" do
+    halfway = described_class.fade_rgb(["a"], [[0, 0, 0]], [200, 100, 50], 100, 50).first
+    expect(halfway.zip([200, 100, 50]).all? { |value, final| value.positive? && value < final }).to be(true)
+    expect(described_class.fade_rgb(["a"], [[0, 0, 0]], [200, 100, 50], 100, 200)).to eq([[200, 100, 50]])
+    expect { described_class.fade_rgb(["a"], [[0, 0, 0]], [0, 0, 0], -1, 0) }.to raise_error(RangeError)
+    expect { described_class.fade_rgb(["a"], [[0, 0, 0]], [0, 0, 0], 100, 2**32) }.to raise_error(RangeError)
+  end
+
 end

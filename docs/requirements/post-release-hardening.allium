@@ -1,0 +1,6 @@
+# Post-release hardening RB47/RB48
+default resize-width: resizing a Buffer would leave a retained forced-width cell crossing its new row → reject before changing area or content
+default scroll-state: ScrollViewState receives a non-Integer x or y at construction or assignment → raise ArgumentError without replacing the prior offset
+default binary-package: image or tachyonfx platform package is built → preserve runtime core dependency, include every supported Ruby ABI and an ABI loader, omit build extensions and rb_sys build dependency
+default binary-install: a supported platform package is installed → load the ABI-specific native extension without invoking Rust or C compilation; execute actual bridge smoke checks
+default source-fallback: no compatible platform binary exists → existing source gem remains installable with Rust and Ruby headers, explicitly documented

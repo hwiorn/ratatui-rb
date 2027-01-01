@@ -292,6 +292,15 @@ impl RBuffer {
     fn resize(ruby: &Ruby, rb_self: &Self, area: &RRect) -> Result<(), Error> {
         check_grid(ruby, area.0.width, area.0.height)?;
         let mut buffer = rb_self.0.borrow_mut();
+        // Upstream resize retains cells in flat order, so validate the future
+        // row position before mutating either area or content.
+        let retained = buffer.content.len().min(usize::from(area.0.width) * usize::from(area.0.height));
+        if area.0.width > 0 {
+            for (index, cell) in buffer.content.iter().take(retained).enumerate() {
+                let remaining = area.0.width - (index % usize::from(area.0.width)) as u16;
+                check_cell_width(ruby, cell, remaining)?;
+            }
+        }
         buffer.resize(area.0);
         let symbols: usize = buffer.content.iter().map(symbol_bytes).sum();
         update_charge(&rb_self.1, grid_bytes(&buffer) + symbols);
