@@ -82,7 +82,7 @@ module Ratatui
       return self if string.nil? || string.empty?
 
       edit do
-        string.each_char do |character|
+        string.split(/(\n)/).flat_map { |part| part.scan(/\X/) }.each do |character|
           if character == "\n"
             insert_newline!
           else
@@ -461,7 +461,8 @@ module Ratatui
       characters = @lines[@row].chars
       characters.insert(@col, character)
       @lines[@row] = characters.join
-      @col += 1
+      @col += character.length
+      @col = grapheme_boundaries(@lines[@row]).find { |position| position >= @col } || @lines[@row].length
     end
 
     # Starts a new line without a history entry of its own.

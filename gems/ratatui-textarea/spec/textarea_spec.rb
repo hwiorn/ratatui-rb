@@ -543,3 +543,13 @@ RSpec.describe "TextArea word-wrap grapheme boundaries" do
     expect(rows.map { |row| row[:text] }).to eq([cluster * 3, cluster * 2])
   end
 end
+
+RSpec.describe "TextArea Unicode insertion boundary" do
+  it "places the cursor after a newly joined cluster when insertion joins following text" do
+    text = Ratatui::TextArea.new(["\u0301a"])
+    text.insert_str("e")
+    expect(text.cursor).to eq([0, 2])
+    text.delete_char
+    expect(text.text).to eq("a")
+  end
+end
