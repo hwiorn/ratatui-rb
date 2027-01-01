@@ -35,3 +35,29 @@ An exploratory cold probe was rejected as a head-to-head result: tlruby construc
 Ruby4.0.1, same published core0.6.1, 1000 short ASCII lines, 80x12, cursor at start, 5 warmed samples of100frames, real Terminal.test Frame, no terminal I/O. `benchmark/extension_editor_frame.rb` asserts final buffer rows match. tlruby adapter converts `Editor#window` rows to the same Frame via set_string, not tlruby's entire application rendering pipeline.
 
 Before visible-row iteration: textarea181us/17alloc vs adapter66.67us/83alloc. After removing the full-document render loop: textarea51.93us/16alloc vs adapter64.72us/83alloc. Reported as a narrow measured improvement, not app FPS or universal superiority. Raw JSON `/tmp/extension-editor-frame.json` and `...-visible.json` on neb. Still no cold/edited/CJK parity conclusion.
+
+## Differential semantic fixtures (not upstream certification)
+`benchmark/extension_editor_semantics.rb`, same Ruby4.0.1/core and 20x6 viewport, cursor moved to document start via public APIs. Raw `/tmp/extension-editor-semantics.json`.
+
+| fixture | layout identical | right/delete identical |
+|---|---|---|
+|short ASCII|yes|yes|
+|long ASCII|no (word vs character wrapping)|yes for tested first character|
+|Korean/CJK|no (display cells vs characters)|yes for tested first character|
+|combining accents|no|no: textarea moves1 codepoint; tlruby moves2 to end of grapheme|
+|ZWJ emoji|no|no: textarea moves1 codepoint; tlruby moves3 to end of cluster|
+
+Do not replace tlruby Editor with this textarea on the basis of current benchmarks. Unicode editing and wrapping are a correctness workstream (RB50), not an optimization to conceal behind ASCII numbers.
+
+## Initial provenance/feature matrix
+| gem/surface | implementation provenance | current assurance | known gap |
+|---|---|---|---|
+|spinner|Ruby sequences/state with upstream-inspired styles|local fixture/frame tests|no exhaustive upstream traceability|
+|textarea|independent Ruby model/rendering, not linked Rust editor|scoped regression tests|grapheme editing, display-cell layout parity not met|
+|base widgets|Ruby algorithms; font8x8 bitmap/BoxChar art with notices|scoped rendering/bounds tests|not full upstream widget API|
+|Prompt/ScrollView|original minimal Ruby implementations of concepts|explicit paired contracts|no upstream feature parity|
+|QRCode|rqrcode2.2 actual encoder, original renderer|reference matrix and bounds assertions|not upstream tui-qrcode API|
+|interact|Ruby identity/focus/mouse and minimal controls|scoped state-machine tests|not full original component system|
+|image/tachyonfx|actual pinned upstream Rust via values|subset bridge tests|not full upstream API; synchronous image GVL remains|
+
+This matrix records facts, not a claim of faithful port completion. Pinning source versions and mapping each supported behavior to upstream fixtures remains necessary for an upstream-parity claim.
