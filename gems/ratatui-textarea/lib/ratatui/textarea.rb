@@ -95,7 +95,7 @@ module Ratatui
           @row += pieces.length - 1
           @col = pieces.last.length
         end
-        normalize_join_cursor
+        normalize_join_cursor unless @lines[@row].ascii_only?
       end
       self
     end
@@ -503,7 +503,15 @@ module Ratatui
     end
 
     def snapshot
-      { lines: @lines.map(&:dup), row: @row, col: @col, anchor: @anchor&.dup }
+      # Own immutable text for history, but reuse unchanged line snapshots.
+      # Public mutable lines are compared by content, never retained as keys.
+      unless @snapshot_lines == @lines
+        previous = @snapshot_lines || []
+        @snapshot_lines = @lines.each_with_index.map do |line, index|
+          previous[index] == line ? previous[index] : line.dup.freeze
+        end.freeze
+      end
+      { lines: @snapshot_lines, row: @row, col: @col, anchor: @anchor&.dup }
     end
 
     def restore(state)
