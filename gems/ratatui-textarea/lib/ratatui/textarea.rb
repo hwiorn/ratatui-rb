@@ -113,9 +113,10 @@ module Ratatui
       edit do
         if @col.positive?
           characters = @lines[@row].chars
-          characters.delete_at(@col - 1)
+          previous = grapheme_boundaries(@lines[@row]).reverse.find { |position| position < @col } || 0
+          characters.slice!(previous...@col)
           @lines[@row] = characters.join
-          @col -= 1
+          @col = previous
         elsif @row.positive?
           previous = @lines[@row - 1]
           @col = previous.chars.length
@@ -137,7 +138,8 @@ module Ratatui
         line = @lines[@row]
         if @col < line.chars.length
           characters = line.chars
-          characters.delete_at(@col)
+          following = grapheme_boundaries(line).find { |position| position > @col } || characters.length
+          characters.slice!(@col...following)
           @lines[@row] = characters.join
         elsif @row < @lines.length - 1
           @lines[@row] = line + @lines[@row + 1]
@@ -216,14 +218,14 @@ module Ratatui
       case move
       when :forward
         if @col < @lines[@row].chars.length
-          @col += 1
+          @col = grapheme_boundaries(@lines[@row]).find { |position| position > @col } || @lines[@row].length
         elsif @row < @lines.length - 1
           @row += 1
           @col = 0
         end
       when :back
         if @col.positive?
-          @col -= 1
+          @col = grapheme_boundaries(@lines[@row]).reverse.find { |position| position < @col } || 0
         elsif @row.positive?
           @row -= 1
           @col = @lines[@row].chars.length
@@ -255,6 +257,7 @@ module Ratatui
         start = word_start_backward(@lines[@row], @col)
         @col = start unless start.nil?
       end
+      @col = grapheme_boundaries(@lines[@row]).reverse.find { |position| position <= @col } || 0
       self
     end
 
@@ -360,7 +363,8 @@ module Ratatui
       rows = visual_rows(area)
       index = cursor_row_index(rows)
       row = rows[index] || { start: 0 }
-      x = area.x + gutter_width(area) + (@col - row[:start])
+      prefix = @lines[@row][row[:start]...@col].to_s
+      x = area.x + gutter_width(area) + Ratatui::Span.raw(prefix).width
       # The cursor stays inside the area, also when the line is as wide as
       # the area.
       x = area.x + area.width - 1 if x >= area.x + area.width
@@ -471,6 +475,11 @@ module Ratatui
       @col = 0
     end
 
+    def grapheme_boundaries(text)
+      position = 0
+      [0] + text.scan(/\X/).map { |cluster| position += cluster.length }
+    end
+
     def snapshot
       { lines: @lines.dup, row: @row, col: @col, anchor: @anchor }
     end
@@ -522,10 +531,20 @@ module Ratatui
         pieces = wrap_by_word(characters, width)
       else
         start = 0
-        characters.each_slice(width) do |slice|
-          pieces << { text: slice.join, start: start, end: start + slice.length }
-          start += slice.length
+        used = 0
+        text = +""
+        line.scan(/\X/).each do |cluster|
+          cells = Ratatui::Span.raw(cluster).width
+          if used + cells > width && !text.empty?
+            pieces << { text: text, start: start, end: start + text.length }
+            start += text.length
+            text = +""
+            used = 0
+          end
+          text << cluster
+          used += cells
         end
+        pieces << { text: text, start: start, end: start + text.length } unless text.empty?
       end
       pieces = [{ text: "", start: 0, end: 0 }] if pieces.empty?
       pieces

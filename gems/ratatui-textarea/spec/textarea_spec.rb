@@ -474,3 +474,54 @@ RSpec.describe "TextArea styled graphemes" do
     expect(target.cell(1, 0).symbol).to eq("a")
   end
 end
+
+RSpec.describe "TextArea Unicode boundaries" do
+  it "moves and deletes complete graphemes while keeping codepoint cursor offsets" do
+    ["e\u0301", "👩‍💻"].each do |cluster|
+      text = Ratatui::TextArea.new([cluster + "a"])
+      text.move_cursor(:forward)
+      expect(text.cursor).to eq([0, cluster.length])
+      text.delete_char
+      expect(text.text).to eq("a")
+      text.undo
+      expect(text.text).to eq(cluster + "a")
+      expect(text.cursor).to eq([0, cluster.length])
+      text.move_cursor(:back)
+      expect(text.cursor).to eq([0, 0])
+      text.delete_next_char
+      expect(text.text).to eq("a")
+    end
+  end
+
+  it "wraps wide glyphs in display cells and reports cursor display coordinates" do
+    text = Ratatui::TextArea.new(["界a界b"])
+    area = Ratatui::Rect.new(2, 1, 3, 3)
+    target = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 8, 5))
+    expect(text.send(:visual_rows, area).map { |row| row[:text] }).to eq(["界a", "界b"])
+    text.move_cursor(:forward)
+    expect(text.cursor_position(area)).to eq([4, 1])
+    text.render(target, area)
+    expect(target.cell(2, 1).symbol).to eq("界")
+    expect(target.cell(2, 2).symbol).to eq("界")
+  end
+end
+
+RSpec.describe "TextArea Unicode navigation state" do
+  it "snaps vertical movement away from the middle of a grapheme" do
+    text = Ratatui::TextArea.new(["x", "e\u0301a"])
+    text.move_cursor(:end)
+    text.move_cursor(:down)
+    expect(text.cursor).to eq([1, 0])
+    text.delete_next_char
+    expect(text.text).to eq("x\na")
+  end
+
+  it "keeps the cursor on a cluster boundary after inserting a joining mark" do
+    text = Ratatui::TextArea.new(["e"])
+    text.move_cursor(:end)
+    text.insert_str("\u0301")
+    expect(text.cursor).to eq([0, 2])
+    text.delete_char
+    expect(text.text).to eq("")
+  end
+end

@@ -61,3 +61,5 @@ Do not replace tlruby Editor with this textarea on the basis of current benchmar
 |image/tachyonfx|actual pinned upstream Rust via values|subset bridge tests|not full upstream API; synchronous image GVL remains|
 
 This matrix records facts, not a claim of faithful port completion. Pinning source versions and mapping each supported behavior to upstream fixtures remains necessary for an upstream-parity claim.
+
+RB50 follow-up (unpublished): grapheme-boundary left/right and deletion, display-cell non-word wrapping/cursor, and vertical cursor snapping added with red/green regressions (57/0). Differential combining and ZWJ fixtures now match tlruby for tested layout/right/delete; long ASCII/CJK word policy differences remain. This is progress on selected fixtures, not exhaustive Unicode or upstream parity.
