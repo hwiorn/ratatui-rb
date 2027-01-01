@@ -103,4 +103,14 @@ RSpec.describe "Optional native binary packages" do
     end
   end
 
+  it "binds tagged optional binaries to the exact released core" do
+    require "yaml"
+    workflow = YAML.safe_load_file(".github/workflows/extension-native.yml")
+    expect(workflow.fetch("on").fetch("push").fetch("tags")).to include("optional-native-v*")
+    jobs = workflow.fetch("jobs")
+    commands = jobs.values.flat_map { |job| job.fetch("steps").filter_map { |step| step["run"] } }.join("\n")
+    expect(commands).to include('GITHUB_REF_NAME', 'ratatui-rb', '0.6.2', 'verify_extension_native.rb')
+    expect(commands).not_to include('gem install ratatui-rb --version "~> 0.6"')
+  end
+
 end

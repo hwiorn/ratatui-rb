@@ -2,6 +2,9 @@
 require "ratatui"
 require "ratatui/image"
 require "ratatui/tachyonfx"
+abort "wrong core version" unless Ratatui::VERSION == "0.6.2"
+core_spec = Gem.loaded_specs.fetch("ratatui-rb")
+abort "core source build used" if core_spec.platform.to_s == "ruby"
 abi = RUBY_VERSION.split(".").first(2).join(".")
 %w[image tachyonfx].each do |name|
   spec = Gem.loaded_specs.fetch("ratatui-#{name}")

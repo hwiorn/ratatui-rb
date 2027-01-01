@@ -4,6 +4,7 @@ name: Optional native binary gems
   workflow_dispatch: {}
   push:
     branches: [postrelease/native-binaries-hardening]
+    tags: [optional-native-v*]
 permissions:
   contents: read
 jobs:
@@ -92,6 +93,10 @@ jobs:
     - uses: actions/checkout@v6
       with:
         persist-credentials: false
+    - if: startsWith(github.ref, 'refs/tags/optional-native-v')
+      run: |
+        test "$GITHUB_REF_NAME" = "optional-native-v$(ruby -e 'print Gem::Specification.load("gems/ratatui-image/ratatui-image.gemspec").version')"
+        test "$GITHUB_REF_NAME" = "optional-native-v$(ruby -e 'print Gem::Specification.load("gems/ratatui-tachyonfx/ratatui-tachyonfx.gemspec").version')"
     - if: matrix.target.platform == 'arm-linux-gnueabihf'
       uses: docker/setup-qemu-action@v3
       with:
@@ -128,7 +133,7 @@ jobs:
     - if: "${{ !matrix.target.docker }}"
       shell: bash
       run: |
-        gem install ratatui-rb --version "~> 0.6" --no-document
+        gem install ratatui-rb --version 0.6.2 --no-document
         gem install rb_sys --version "~> 0.9.128" --no-document
         gem install rake --no-document
         for name in image tachyonfx; do
@@ -265,6 +270,10 @@ jobs:
     - uses: actions/checkout@v6
       with:
         persist-credentials: false
+    - if: startsWith(github.ref, 'refs/tags/optional-native-v')
+      run: |
+        test "$GITHUB_REF_NAME" = "optional-native-v$(ruby -e 'print Gem::Specification.load("gems/ratatui-image/ratatui-image.gemspec").version')"
+        test "$GITHUB_REF_NAME" = "optional-native-v$(ruby -e 'print Gem::Specification.load("gems/ratatui-tachyonfx/ratatui-tachyonfx.gemspec").version')"
     - if: matrix.target.platform == 'arm-linux-gnueabihf'
       uses: docker/setup-qemu-action@v3
       with:
@@ -284,7 +293,7 @@ jobs:
     - if: "${{ !matrix.target.docker }}"
       shell: bash
       run: |
-        gem install ratatui-rb --version "~> 0.6" --no-document
+        gem install ratatui-rb --version 0.6.2 --no-document
         gem install --local --no-document ./dist/*.gem
         ruby script/verify_extension_native.rb
   release:
