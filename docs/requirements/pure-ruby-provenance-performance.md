@@ -83,3 +83,8 @@ Construction and public cursor navigation are outside timing. The benchmark clea
 Render/cursor requests now wrap only a logical prefix through the cursor plus viewport height; first-page requests avoid the invisible tail. End-of-document still costs prefix work, so this is not an O(viewport) guarantee for arbitrary positions. A deterministic call-count test fails1000wraps before and permits <=6 for a3-row start view after; end-navigation and external text mutation tests pass (76/0).
 
 Same-state benchmark through actual viewport helper:100line cold190.75us vs tlruby362.10;1000line210.63vs412.91. Warm1000layout2.29vs46.33. Edited1000165.35vs65.75 remains slower due history work; no universal win. Raw `/tmp/extension-editor-viewport-local.json`; source initially measured dirty atop06b45b2, final revision must be remeasured after commit.
+
+## Owned-state and warm end-navigation follow-up
+The constructor now copies strings; `lines` permanently marks state as escaped and yields a mutable live array, including across clear/history restoration. Internal unescaped edits copy the array and retain immutable line snapshots; escaped state still uses content validation. Input-cycle1000line improved to~70us versus tlruby57.54 in an exploratory run, still not universally faster.
+
+Cached viewport cursor lookup now indexes visual ranges by logical row. A real equal-output document-end up/down+viewport diagnostic improved~312us to23.01us (tlruby92.44); script benchmark/extension_editor_scroll.rb. This is warm end navigation, not cold end positioning. Exact-revision rerun remains required before any performance release claim.
