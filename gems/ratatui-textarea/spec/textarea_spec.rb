@@ -1032,3 +1032,134 @@ RSpec.describe "TextArea incremental layout" do
     end
   end
 end
+
+# allium: docs/requirements/extension-hotpaths.allium default history-memory
+RSpec.describe "TextArea history" do
+  def state(text) = [text.text, text.cursor, text.instance_variable_get(:@anchor)]
+
+  6.times do |seed|
+    it "undoes and redoes like whole snapshots, seed #{seed}" do
+      random = Random.new(seed)
+      text = Ratatui::TextArea.new(Array.new(6) { |i| "line #{i} 한글" })
+      done = []
+      undone = []
+      edits = [
+        -> { text.insert_str(["x", "한", "a\nb\n", "\n", "\u0301", "p\r"].sample(random: random)) },
+        -> { text.insert_newline }, -> { text.delete_char }, -> { text.delete_next_char },
+        -> { text.delete_line_by_head }, -> { text.delete_line_by_end }, -> { text.delete_word },
+        -> { text.delete_next_word }, -> { text.insert_char("z") },
+        -> { text.clear if random.rand(8).zero? }
+      ]
+      500.times do |step|
+        text.lines if seed.odd? && step == 250
+        before = state(text)
+        entries = text.instance_variable_get(:@history).size
+        case random.rand(10)
+        when 0, 1
+          expect(text.undo).to eq(!done.empty?)
+          (undone << before) && expect(state(text)).to(eq(done.pop), "undo at step #{step}") unless done.empty?
+        when 2
+          expect(text.redo_edit).to eq(!undone.empty?)
+          (done << before) && expect(state(text)).to(eq(undone.pop), "redo at step #{step}") unless undone.empty?
+        when 3, 4 then text.move_cursor(%i[up down forward back head end doc_end].sample(random: random))
+        when 5 then random.rand(2).zero? ? text.start_selection : text.cancel_selection
+        else
+          edits.sample(random: random).call
+          if text.instance_variable_get(:@history).size > entries
+            done << before
+            undone.clear
+          end
+        end
+      end
+      until done.empty?
+        text.undo
+        expect(state(text)).to eq(done.pop)
+      end
+      expect(text.undo).to be(false)
+    end
+  end
+
+  it "keeps whole states when the lines are exposed and changed from outside" do
+    text = Ratatui::TextArea.new(%w[a b c])
+    text.insert_str("1")
+    text.move_cursor(:down)
+    text.insert_str("2")
+    text.undo
+    text.lines << "outside"
+    text.lines[0] << "!"
+    text.redo_edit
+    expect(text.text).to eq("1a\nb2\nc")
+    text.undo
+    expect(text.text).to eq("1a!\nb\nc\noutside")
+    text.undo
+    expect(text.text).to eq("a\nb\nc")
+  end
+
+  it "does not keep the document again for every edit" do
+    require "objspace"
+    text = Ratatui::TextArea.new(Array.new(1000) { |i| "row #{i}" })
+    text.move_cursor(:doc_end)
+    text.insert_str("x")
+    GC.start
+    before = ObjectSpace.memsize_of_all
+    500.times { text.insert_str("x") }
+    GC.start
+    expect(ObjectSpace.memsize_of_all - before).to be < 500 * 1000
+  end
+end
+
+# allium: docs/requirements/extension-hotpaths.allium default cluster-width
+RSpec.describe "TextArea grapheme widths" do
+  it "agree with Span for every character of the basic plane" do
+    text = Ratatui::TextArea.new
+    wrong = [*0..0xD7FF, *0xE000..0xFFFF].reject do |code|
+      character = [code].pack("U")
+      text.send(:cluster_width, character) == Ratatui::Span.raw(character).width
+    end
+    expect(wrong).to eq([])
+  end
+
+  it "agree with Span for clusters of several characters" do
+    text = Ratatui::TextArea.new
+    ["e\u0301", "한\u0301", "👩‍💻", "界\uFE0F", "\u1112\u1161\u11AB", "a\u200D", "\r\n", "🇰🇷"].each do |cluster|
+      expect(text.send(:cluster_width, cluster)).to eq(Ratatui::Span.raw(cluster).width)
+    end
+  end
+end
+
+# allium: docs/requirements/extension-hotpaths.allium default cluster-width
+RSpec.describe "TextArea lines of one character graphemes" do
+  it "take text in another encoding" do
+    text = Ratatui::TextArea.new(["한글 abc".encode("EUC-KR")])
+    area = Ratatui::Rect.new(0, 0, 4, 2)
+    expect(text.send(:viewport_rows, area).map { |row| row[:text].encode("UTF-8") }).to eq(["한글", " abc"])
+    text.move_cursor(:forward)
+    expect(text.cursor).to eq([0, 1])
+  end
+
+  it "are cut and wrapped like the grapheme scan" do
+    text = Ratatui::TextArea.new
+    random = Random.new(3)
+    characters = ["a", " ", "~", "가", "힣", "각", "一", "鿿", "ぁ", "ヺ", "\u3099", "\u11A8", "\u1100", "\r", "\n", "\u200D", "\u0301", "é", "👩"]
+    simple = 0
+    2000.times do
+      pool = random.rand(2).zero? ? characters.first(10) : characters
+      line = Array.new(random.rand(12)) { pool.sample(random: random) }.join
+      position = 0
+      boundaries = [0] + line.scan(/\X/).map { |cluster| position += cluster.length }
+      expect(text.send(:grapheme_boundaries, line)).to eq(boundaries), line.inspect
+      simple += 1 if text.send(:single_characters?, line)
+
+      width = random.rand(1..14)
+      pieces = []
+      line.scan(/\X/) do |cluster|
+        cells = Ratatui::Span.raw(cluster).width
+        pieces << [+"", 0] if pieces.empty? || (pieces.last[1] + cells > width && !pieces.last[0].empty?)
+        pieces.last[0] << cluster
+        pieces.last[1] += cells
+      end
+      expect(text.send(:wrap_display_cells, line, width, 0).map { |piece| piece[:text] }).to eq(pieces.map(&:first)), line.inspect
+    end
+    expect(simple).to be > 500
+  end
+end

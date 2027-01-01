@@ -6,3 +6,5 @@ default foreground-exchange: an area inside a Frame or Buffer → foregrounds re
 default fade-cost: FadeTo renders an area → at most one read and one write of the target, allocations do not grow with the number of cells, and every cell gets the color the former cell by cell render gave it
 default encode-concurrency: an image is encoded in one thread → other Ruby threads keep running while it is decoded, scaled and encoded
 default editing-cost: a TextArea laid out before is edited or its cursor moves → only changed lines and lines new to the prefix through the viewport are wrapped again, and rows, cursor and scroll equal those of a fresh layout of the same text
+default history-memory: a TextArea whose lines were never exposed is edited many times → an undo step keeps only the lines it replaced, and undo and redo give the same text, cursor and selection as whole document snapshots
+default cluster-width: a grapheme is measured for wrapping → the width equals Ratatui::Span's for every character, including those answered without calling it

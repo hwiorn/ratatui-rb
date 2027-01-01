@@ -36,4 +36,14 @@ Incremental TextArea layout (2027-01-02, neb Ruby 4.0.1, `benchmark/extension_ed
 | CJK, 1000 lines | 58193us | 212us | 226us |
 | 420 character lines, 1000 lines | 447470us | 87us | 758us |
 
-The layout used to wrap every line above the cursor again on each key. It now keeps the rows of unchanged lines, and splits printable ASCII without measuring each grapheme. Seeded random edits compare rows and cursor column with a fresh layout after each step. Still open: a CJK line costs about 2.4 times tlruby's, from measuring each grapheme, and the undo history has no limit.
+The layout used to wrap every line above the cursor again on each key. It now keeps the rows of unchanged lines, and splits printable ASCII without measuring each grapheme. Seeded random edits compare rows and cursor column with a fresh layout after each step.
+
+Undo history and Korean lines (same day, same benchmark):
+
+| | before | after | tlruby |
+|---|---|---|---|
+| resident memory added by 3000 edits of 1000 lines | 25MB | 6MB | |
+| CJK, 1 line | 140us | 17us | 57us |
+| CJK, 1000 lines | 212us | 56us | 233us |
+
+An undo step keeps the lines its edit replaced. Reading `lines` lets the caller change them, so it turns the steps into whole documents once, and edits after it keep whole documents as before. Lines of printable ASCII, Hangul syllables, ideographs and kana are cut at every character instead of scanned for graphemes. The history itself still has no limit. `String#count` with the same ranges was rejected: it took 2.5ms per key.

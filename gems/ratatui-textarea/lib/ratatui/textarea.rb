@@ -35,6 +35,10 @@ module Ratatui
     # The lines of the text.
     def lines
       unless @lines_escaped
+        # A change from outside is in no undo step, so steps that build on the
+        # current lines no longer hold.
+        @history = whole_states(@history)
+        @redo = whole_states(@redo)
         @lines = @lines.map(&:dup)
         @lines_escaped = true
       end
@@ -103,7 +107,6 @@ module Ratatui
           @row += pieces.length - 1
           @col = pieces.last.length
         end
-        normalize_join_cursor unless @lines[@row].ascii_only? && !@lines[@row].include?("\r\n")
       end
       self
     end
@@ -128,7 +131,7 @@ module Ratatui
       edit(preserve_selection: @col.zero?) do
         if @col.positive?
           line = @lines[@row]
-          previous = line.ascii_only? && !line.include?("\r\n") ? @col - 1 : (grapheme_boundaries(line).reverse.find { |position| position < @col } || 0)
+          previous = single_characters?(line) ? @col - 1 : (grapheme_boundaries(line).reverse.find { |position| position < @col } || 0)
           @lines[@row] = line[0...previous].to_s + line[@col..].to_s
           @col = previous
         elsif @row.positive?
@@ -283,8 +286,7 @@ module Ratatui
     def undo
       return false if @history.empty?
 
-      @redo << snapshot
-      restore(@history.pop)
+      @redo << take_step(@history.pop)
       true
     end
 
@@ -292,8 +294,7 @@ module Ratatui
     def redo_edit
       return false if @redo.empty?
 
-      @history << snapshot
-      restore(@redo.pop)
+      @history << take_step(@redo.pop)
       true
     end
 
@@ -484,10 +485,10 @@ module Ratatui
 
       if content_changed
         @anchor = nil unless preserve_selection
-        normalize_join_cursor unless @lines[@row].ascii_only? && !@lines[@row].include?("\r\n")
+        normalize_join_cursor unless single_characters?(@lines[@row])
       end
       @owned_revision += 1 if content_changed && !@lines_escaped
-      @history << before
+      @history << (@lines_escaped ? before : step_back_to(before))
       @redo.clear
     end
 
@@ -497,7 +498,7 @@ module Ratatui
       characters.insert(@col, character)
       @lines[@row] = characters.join
       @col += character.length
-      unless @lines[@row].ascii_only? && !@lines[@row].include?("\r\n")
+      unless single_characters?(@lines[@row])
         @col = grapheme_boundaries(@lines[@row]).find { |position| position >= @col } || @lines[@row].length
       end
     end
@@ -513,7 +514,21 @@ module Ratatui
       @col = 0
     end
 
+    # Characters two cells wide that never join the one before or after them:
+    # Hangul syllables, the main block of ideographs, Hiragana and Katakana.
+    WIDE = "\u{AC00}-\u{D7A3}\u{4E00}-\u{9FFF}\u{3041}-\u{3096}\u{30A1}-\u{30FA}"
+    private_constant :WIDE
+
+    # Whether every character of a line is known to be a grapheme of its own.
+    def single_characters?(text)
+      return !text.include?("\r\n") if text.ascii_only?
+
+      text.encoding == Encoding::UTF_8 && text.match?(/\A[ -~#{WIDE}]*\z/o)
+    end
+
     def grapheme_boundaries(text)
+      return (0..text.length).to_a if single_characters?(text)
+
       position = 0
       [0] + text.scan(/\X/).map { |cluster| position += cluster.length }
     end
@@ -540,17 +555,47 @@ module Ratatui
       { lines: @snapshot_lines, row: @row, col: @col, anchor: @anchor&.dup }
     end
 
-    def restore(state)
+    # The step that turns the current lines into the ones before an edit. An
+    # edit replaces lines only between the old and the new cursor row, so the
+    # step has the former lines of that span and not the whole document.
+    def step_back_to(before)
+      first, last = [before[:row], @row].minmax
+      added = [last, @lines.length - 1].min - first + 1
+      removed = added + before[:lines].length - @lines.length
+      { first: first, added: added, removed: before[:lines][first, removed],
+        row: before[:row], col: before[:col], anchor: before[:anchor] }
+    end
+
+    # Applies an undo or redo step and returns the step that reverts it.
+    def take_step(step)
+      back = { row: @row, col: @col, anchor: @anchor }
       if @lines_escaped
-        @lines.replace(state[:lines].map(&:dup))
+        back[:lines] = snapshot[:lines]
+        @lines.replace(step[:lines].map(&:dup))
       else
-        @lines = state[:lines].dup
+        back.update(first: step[:first], added: step[:removed].length, removed: @lines[step[:first], step[:added]])
+        @lines = with_step(@lines, step)
+        @owned_revision += 1
       end
-      @lines.each(&:freeze) unless @lines_escaped
-      @owned_revision += 1 unless @lines_escaped
-      @row = state[:row]
-      @col = state[:col]
-      @anchor = state[:anchor]
+      @row = step[:row]
+      @col = step[:col]
+      @anchor = step[:anchor]
+      back
+    end
+
+    def with_step(lines, step)
+      lines = lines.dup
+      lines[step[:first], step[:added]] = step[:removed]
+      lines
+    end
+
+    # The steps with the whole document each leads to, last step first.
+    def whole_states(steps)
+      lines = @lines
+      steps.reverse.map do |step|
+        lines = with_step(lines, step)
+        { lines: lines, row: step[:row], col: step[:col], anchor: step[:anchor] }
+      end.reverse
     end
 
     def text_width(area)
@@ -668,11 +713,16 @@ module Ratatui
         end
       end
 
+      # In such a line a character has one byte and one cell, or three and two.
+      if !line.ascii_only? && single_characters?(line) && (line.length + line.bytesize) / 2 <= width
+        return [{ text: line.dup, start: start, end: start + line.length }]
+      end
+
       pieces = []
       used = 0
       text = +""
       line.scan(/\X/).each do |cluster|
-        cells = Ratatui::Span.raw(cluster).width
+        cells = cluster_width(cluster)
         if used + cells > width && !text.empty?
           pieces << { text: text, start: start, end: start + text.length }
           start += text.length
@@ -691,6 +741,16 @@ module Ratatui
       text.match?(/\A[ -~]*\z/)
     end
 
+    # The cells of a grapheme. Common single characters are answered here,
+    # since a native call for each one costs more than the rest of wrapping.
+    def cluster_width(cluster)
+      if cluster.length == 1 && cluster.encoding == Encoding::UTF_8
+        return 1 if cluster.match?(/\A[ -~]\z/)
+        return 2 if cluster.match?(/\A[#{WIDE}]\z/o)
+      end
+      Ratatui::Span.raw(cluster).width
+    end
+
     # Greedy word wrapping in display cells, retaining whitespace and original
     # codepoint offsets. Oversized tokens use the same grapheme-safe splitter.
     def wrap_by_word(line, width)
@@ -703,7 +763,7 @@ module Ratatui
       used = 0
       tokens = ascii ? line.scan(/\A +|[^ ]+ */) : word_tokens(line)
       tokens.each do |token|
-        cells = ascii ? token.length : Ratatui::Span.raw(token).width
+        cells = ascii || printable_ascii?(token) ? token.length : Ratatui::Span.raw(token).width
         if !text.empty? && used + cells > width
           pieces << { text: text, start: start, end: start + text.length }
           start += text.length
@@ -807,7 +867,7 @@ module Ratatui
 
       used = 0
       text.scan(/\X/).take_while do |cluster|
-        used += Ratatui::Span.raw(cluster).width
+        used += cluster_width(cluster)
         used <= width
       end.join
     end
