@@ -657,3 +657,33 @@ RSpec.describe "TextArea deletion seam invariants" do
     expect(text.text).to eq("")
   end
 end
+
+RSpec.describe "TextArea broad Unicode state probe" do
+  it "keeps cursor and selection endpoints valid across all edit families" do
+    random = Random.new(137)
+    text = Ratatui::TextArea.new(["🇦x🇧", "e\u0301.\u0301👩‍💻", "tail"])
+    moves = [:forward, :back, :up, :down, :head, :end, :doc_start, :doc_end, :word_forward, :word_back]
+    500.times do
+      case random.rand(11)
+      when 0 then text.move_cursor(moves.sample(random: random))
+      when 1 then text.insert_str(["e\nx", "\u0301", "🇦", "👩‍💻"].sample(random: random))
+      when 2 then text.delete_char
+      when 3 then text.delete_next_char
+      when 4 then text.undo
+      when 5 then text.redo_edit
+      when 6 then text.insert_newline
+      when 7 then text.start_selection
+      when 8 then text.delete_word
+      when 9 then text.delete_next_word
+      when 10 then text.delete_line_by_end
+      end
+      endpoints = [text.cursor] + Array(text.selection)
+      endpoints.each do |row, col|
+        expect(row).to be_between(0, text.lines.length - 1)
+        boundaries = [0]
+        text.lines.fetch(row).scan(/\X/).each { |cluster| boundaries << boundaries.last + cluster.length }
+        expect(boundaries).to include(col)
+      end
+    end
+  end
+end
