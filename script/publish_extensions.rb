@@ -47,11 +47,17 @@ module ExtensionPublisher
   end
 
   # Adds the source gems to the binaries in `directory` and lists all sums.
-  def self.prepare(directory)
+  def self.prepare(directory, tag)
+    native_versions = versions.values_at(*ExtensionNative::NAMES.map { |name| "ratatui-#{name}" }).uniq
+    raise "tag does not match the native gems: #{tag}" unless native_versions.map { |v| "optional-native-v#{v}" } == [tag]
+
     FileUtils.mkdir_p(directory)
     output = File.expand_path(directory)
     native = Dir["#{output}/*.gem"].any?
     wanted = files(versions, native: native)
+    missing = wanted.reject { |file| source?(file) || File.file?("#{output}/#{file}") }
+    raise "missing binaries: #{missing.join(", ")}" if missing.any?
+
     wanted.select { |file| source?(file) }.each do |file|
       name = file[/\A(.+)-[^-]+\.gem\z/, 1]
       system("gem", "build", "#{name}.gemspec", "--strict", "--output", "#{output}/#{file}",
@@ -70,8 +76,8 @@ end
 
 if $PROGRAM_NAME == __FILE__
   case ARGV
-  in ["prepare", directory] then ExtensionPublisher.prepare(directory)
+  in ["prepare", directory, tag] then ExtensionPublisher.prepare(directory, tag)
   in ["publish"] then ExtensionPublisher.publish
-  else abort "expected prepare DIRECTORY or publish"
+  else abort "expected prepare DIRECTORY TAG or publish"
   end
 end

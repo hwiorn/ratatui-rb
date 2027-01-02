@@ -17,7 +17,7 @@ jobs:
   prepare:
     if: startsWith(github.ref, 'refs/tags/optional-native-v')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       actions: read
@@ -47,7 +47,7 @@ jobs:
     - if: inputs.native_run != ''
       working-directory: dist
       run: sha256sum -c SHA256SUMS
-    - run: ruby script/publish_extensions.rb prepare dist
+    - run: ruby script/publish_extensions.rb prepare dist "$GITHUB_REF_NAME"
     - name: Install the source gems that will be published
       env:
         NATIVE_RUN: ${{ inputs.native_run }}
@@ -56,7 +56,7 @@ jobs:
         find dist -regextype posix-extended -regex '.*-[0-9]+\.[0-9]+\.[0-9]+\.gem' -print0 |
           xargs -0 gem install --no-document
         ruby -e '%w[textarea tui_widgets interact spinner].each { |name| require "ratatui/#{name}" }'
-        if [ -n "$NATIVE_RUN" ]; then ruby script/verify_extension_native.rb; fi
+        if [ -n "$NATIVE_RUN" ]; then ruby script/verify_extension_native.rb source; fi
     - uses: actions/upload-artifact@v4
       with:
         name: extension-release

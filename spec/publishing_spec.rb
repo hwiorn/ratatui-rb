@@ -65,7 +65,8 @@ RSpec.describe "RubyGems publication" do
     it "takes binaries only from a successful tag run of the same commit and installs the source gems" do
       script = jobs.fetch("prepare").fetch("steps").filter_map { |step| step["run"] }.join("\n")
       expect(script).to include("headSha", "$GITHUB_SHA|success|push|Optional native binary gems", "sha256sum -c SHA256SUMS",
-                                "gem install ratatui-rb --version #{Ratatui::VERSION}", "verify_extension_native.rb")
+                                "gem install ratatui-rb --version #{Ratatui::VERSION}",
+                                "verify_extension_native.rb source", "publish_extensions.rb prepare dist \"$GITHUB_REF_NAME\"")
       expect(script).not_to include("${{")
     end
 
@@ -82,6 +83,24 @@ RSpec.describe "RubyGems publication" do
       image = versions.fetch("ratatui-image")
       expect(all).to include("ratatui-image-#{image}.gem", "ratatui-image-#{image}-arm64-darwin.gem")
       expect(all.index("ratatui-image-#{image}.gem")).to be > all.index("ratatui-image-#{image}-arm64-darwin.gem")
+    end
+
+    it "prepares nothing for another tag or without one of the binaries" do
+      require_relative "../script/publish_extensions"
+      version = ExtensionPublisher.versions.fetch("ratatui-image")
+      tag = "optional-native-v#{version}"
+      Dir.mktmpdir do |dir|
+        expect { ExtensionPublisher.prepare(dir, "optional-native-v0.0.1") }.to raise_error(/tag does not match/)
+        File.write("#{dir}/ratatui-image-#{version}-arm64-darwin.gem", "x")
+        expect { ExtensionPublisher.prepare(dir, tag) }.to raise_error(/missing binaries: .*ratatui-tachyonfx/)
+        expect(Dir["#{dir}/*"].size).to eq(1)
+      end
+    end
+
+    it "checks a source install without the demands on a binary" do
+      script = File.read("script/verify_extension_native.rb")
+      expect(script.index('ARGV == ["source"]')).to be < script.index("source fallback instead of binary")
+      expect(script).to include("FadeTo", "ProtocolImage")
     end
 
     it "skips what is published and rejects a changed binary, a wrong sum and a wrong set" do
