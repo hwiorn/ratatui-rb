@@ -39,24 +39,33 @@ module Ratatui
            area.x + size > bounds.x + bounds.width || area.y + height > bounds.y + bounds.height
           raise ArgumentError, "QR footprint must fit inside the target"
         end
-        style = Ratatui::Style.new.fg(:black).bg(:white)
-        height.times do |y|
-          size.times do |x|
-            if @mode == :halfblocks
-              top = dark?(x, y * 2)
-              bottom = dark?(x, y * 2 + 1)
-              symbol = top ? (bottom ? "█" : "▀") : (bottom ? "▄" : " ")
-              cell = Ratatui::Cell.new(symbol).set_style(style)
-            else
-              cell = Ratatui::Cell.new(" ").set_bg(Ratatui::Color.named(dark?(x, y) ? :black : :white))
-            end
-            target.set_cell(area.x + x, area.y + y, cell)
-          end
-        end
+        drawing.copy_viewport_to(target, Ratatui::Rect.new(area.x, area.y, size, height), 0, 0)
         self
       end
 
       private
+
+      # The drawn matrix. It never changes, so it is drawn once.
+      def drawing
+        @drawing ||= begin
+          buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, size, height))
+          height.times do |y|
+            size.times { |x| buffer.set_cell(x, y, cell_at(x, y)) }
+          end
+          buffer
+        end
+      end
+
+      def cell_at(x, y)
+        if @mode == :cells
+          return Ratatui::Cell.new(" ").set_bg(Ratatui::Color.named(dark?(x, y) ? :black : :white))
+        end
+
+        top = dark?(x, y * 2)
+        bottom = dark?(x, y * 2 + 1)
+        symbol = top ? (bottom ? "█" : "▀") : (bottom ? "▄" : " ")
+        Ratatui::Cell.new(symbol).set_style(Ratatui::Style.new.fg(:black).bg(:white))
+      end
 
       def dark?(x, y)
         row = y - QUIET_ZONE

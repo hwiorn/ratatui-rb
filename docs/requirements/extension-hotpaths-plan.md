@@ -47,3 +47,19 @@ Undo history and Korean lines (same day, same benchmark):
 | CJK, 1000 lines | 212us | 56us | 233us |
 
 An undo step keeps the lines its edit replaced. Reading `lines` lets the caller change them, so it turns the steps into whole documents once, and edits after it keep whole documents as before. Lines of printable ASCII, Hangul syllables, ideographs and kana are cut at every character instead of scanned for graphemes. The history itself still has no limit. `String#count` with the same ranges was rejected: it took 2.5ms per key.
+
+The memory figures above come from `benchmark/extension_editor_history.rb`.
+
+Redrawing unchanged widgets (2027-01-02, neb Ruby 4.0.1, `benchmark/extension_widgets.rb`, one render into an 80x24 buffer):
+
+| widget | before | after |
+|---|---|---|
+| BigText, full pixels | 438us, 1335 allocations | 59us, 105 |
+| BigText, sextants | 163us, 343 | 27us, 65 |
+| Equalizer, 40 bands | 411us, 1537 | 134us, 74 |
+| Popup, 15 ASCII lines | 854us, 1632 | 90us, 30 |
+| Popup, 15 Korean lines | 707us, 1182 | 86us, 30 |
+| QRCode | 394us, 1126 | 10us, 2 |
+| TreeView, 10100 open rows | 2477us, 20459 | 42us, 56 |
+
+Each widget keeps what it derived from its input: glyph rows, the measured body, the drawn matrix, the open rows. 2040 seeded renders over a filled buffer gave the same cells and the same errors with the old and the new code. BoxChar, Card, TextPrompt, ListPicker, Button and Spinner take 35us or less and were left alone.

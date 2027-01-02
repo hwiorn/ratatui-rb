@@ -17,6 +17,8 @@ module Ratatui
 
       # The width of a string in terminal cells.
       def width(string)
+        return string.length if string.ascii_only?
+
         string.each_char.sum { |character| char_width(character) }
       end
 
@@ -31,6 +33,7 @@ module Ratatui
       # The text that fits in a number of cells.
       def fit(string, cells)
         return "" if cells <= 0
+        return string[0, cells] if string.ascii_only?
 
         width = 0
         result = +""

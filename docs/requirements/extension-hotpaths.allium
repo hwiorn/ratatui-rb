@@ -8,3 +8,4 @@ default encode-concurrency: an image is encoded in one thread → other Ruby thr
 default editing-cost: a TextArea laid out before is edited or its cursor moves → only changed lines and lines new to the prefix through the viewport are wrapped again, and rows, cursor and scroll equal those of a fresh layout of the same text
 default history-memory: a TextArea whose lines were never exposed is edited many times → an undo step keeps only the lines it replaced, and undo and redo give the same text, cursor and selection as whole document snapshots
 default cluster-width: a grapheme is measured for wrapping → the width equals Ratatui::Span's for every character, including those answered without calling it
+default widget-redraw: a BigText, Equalizer, Popup, QRCode or TreeView that did not change is rendered again → its text is not measured, its glyphs and matrix not converted and its tree not walked again, and the target gets the same cells as from a new widget

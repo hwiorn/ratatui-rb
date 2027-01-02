@@ -53,14 +53,33 @@ module Ratatui
 
       # Where the popup sits in the area.
       def popup_area(area)
-        width = [lines.map { |line| DisplayWidth.width(line) }.max.to_i + 2, area.width].min
-        height = [lines.length + 2, area.height].min
+        measure
+        width = [@body_width + 2, area.width].min
+        height = [@body_lines.length + 2, area.height].min
         x = area.x + (area.width - width) / 2
         y = area.y + (area.height - height) / 2
         Ratatui::Rect.new(x, y, width, height)
       end
 
       private
+
+      # Measures the body again only when its text changed.
+      def measure
+        return if @measured_body == @body
+
+        @measured_body = @body.dup.freeze
+        @body_lines = lines
+        @body_width = @body_lines.map { |line| DisplayWidth.width(line) }.max.to_i
+        @fitted_width = nil
+      end
+
+      # The body lines cut to a number of cells.
+      def fitted_lines(cells)
+        return @fitted_lines if @fitted_width == cells
+
+        @fitted_width = cells
+        @fitted_lines = @body_lines.map { |line| DisplayWidth.fit(line, cells) }
+      end
 
       def clear(target, rect)
         style = @style || Ratatui::Style.new
@@ -78,11 +97,12 @@ module Ratatui
         bottom = BOTTOM_LEFT + HORIZONTAL * (rect.width - 2) + BOTTOM_RIGHT
         target.set_string(rect.x, rect.y, top, style)
         target.set_string(rect.x, rect.y + rect.height - 1, bottom, style)
+        side = Ratatui::Cell.new(VERTICAL).set_style(style)
         rect.height.times do |index|
           next if index.zero? || index == rect.height - 1
 
-          target.set_cell(rect.x, rect.y + index, Ratatui::Cell.new(VERTICAL).set_style(style))
-          target.set_cell(rect.x + rect.width - 1, rect.y + index, Ratatui::Cell.new(VERTICAL).set_style(style))
+          target.set_cell(rect.x, rect.y + index, side)
+          target.set_cell(rect.x + rect.width - 1, rect.y + index, side)
         end
         return if @title.nil? || @title.empty?
 
@@ -96,12 +116,12 @@ module Ratatui
         inner_height = rect.height - 2
         return if inner_width <= 0 || inner_height <= 0
 
-        lines.each_with_index do |line, index|
+        fitted_lines(inner_width).each_with_index do |line, index|
           y = rect.y + 1 + index
           break if y >= rect.y + rect.height - 1
 
           # The text is cut at the border of the popup.
-          target.set_string(rect.x + 1, y, DisplayWidth.fit(line, inner_width), style)
+          target.set_string(rect.x + 1, y, line, style)
         end
       end
     end

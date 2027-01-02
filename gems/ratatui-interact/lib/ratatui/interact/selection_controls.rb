@@ -89,8 +89,12 @@ module Ratatui
         case event[:key]
         when :up then @selected = [@selected - 1, 0].max
         when :down then @selected = [@selected + 1, rows.length - 1].min
-        when :right then @expanded[node.object_id] = true unless node[:children].empty?
-        when :left then @expanded.delete(node.object_id)
+        when :right
+          return true if node[:children].empty?
+
+          @visible = nil unless @expanded[node.object_id]
+          @expanded[node.object_id] = true
+        when :left then @visible = nil if @expanded.delete(node.object_id)
         else return false
         end
         true
@@ -122,12 +126,17 @@ module Ratatui
         end.freeze
       end
 
-      def visible(nodes = @roots, depth = 0)
-        nodes.flat_map do |node|
-          rows = [[node, depth]]
-          rows.concat(visible(node[:children], depth + 1)) if @expanded[node.object_id]
-          rows
+      # The rows of the open branches, kept until a branch opens or closes.
+      def visible
+        @visible ||= walk(@roots, 0, [])
+      end
+
+      def walk(nodes, depth, rows)
+        nodes.each do |node|
+          rows << [node, depth]
+          walk(node[:children], depth + 1, rows) if @expanded[node.object_id]
         end
+        rows
       end
     end
   end

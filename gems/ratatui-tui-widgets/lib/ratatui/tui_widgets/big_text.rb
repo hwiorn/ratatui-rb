@@ -95,6 +95,9 @@ module Ratatui
         width = (8 + step_x - 1) / step_x
         height = (8 + step_y - 1) / step_y
 
+        # A letter replaces the whole style of its cells.
+        cell_style = style ? Ratatui::Style.reset.patch(style) : Ratatui::Style.reset
+
         lines.each_with_index do |line, row_index|
           y = area.y + row_index * height
           break if y >= area.y + area.height
@@ -103,10 +106,8 @@ module Ratatui
           line.each_char.with_index do |char, column|
             x = area.x + offset + column * width
             next if x >= area.x + area.width
-            # A letter that starts before the area is cut at its left side.
-            next if x + width <= area.x
 
-            render_char(target, char, x, y, width, height, step_x, step_y, area)
+            render_char(target, char, x, y, area, cell_style)
           end
         end
         self
@@ -124,25 +125,22 @@ module Ratatui
         [offset, 0].max
       end
 
-      def render_char(target, char, x, y, width, height, step_x, step_y, area)
-        glyph = BigTextFonts.glyph(char)
-        return if glyph.nil?
+      # The letter is cut at the right and the bottom of the area.
+      def render_char(target, char, x, y, area, cell_style)
+        columns = area.x + area.width - x
+        glyph_rows(char).first(area.y + area.height - y).each_with_index do |row, index|
+          target.set_string(x, y + index, row[0, columns], cell_style)
+        end
+      end
 
-        (0...glyph.length).step(step_y).each_with_index do |row, row_index|
-          cell_y = y + row_index
-          break if cell_y >= y + height
-          next if cell_y < area.y || cell_y >= area.y + area.height
-
-          (0...8).step(step_x).each_with_index do |col, column_index|
-            cell_x = x + column_index
-            next if cell_x >= x + width
-            # The glyph is cut at the sides of the area.
-            next if cell_x < area.x || cell_x >= area.x + area.width
-
-            symbol = symbol_for_position(glyph, row, col)
-            cell = Ratatui::Cell.new(symbol)
-            cell = cell.set_style(style) if style
-            target.set_cell(cell_x, cell_y, cell)
+      # The rows of cells of a letter, kept for the next render.
+      def glyph_rows(char)
+        @glyph_rows ||= {}
+        @glyph_rows[[pixel_size, char]] ||= begin
+          step_x, step_y = pixels_per_cell
+          glyph = BigTextFonts.glyph(char) || []
+          (0...glyph.length).step(step_y).map do |row|
+            (0...8).step(step_x).map { |column| symbol_for_position(glyph, row, column) }.join.freeze
           end
         end
       end
