@@ -56,7 +56,7 @@ RSpec.describe Ratatui::Tachyonfx do
     expect { described_class.fade_rgb(["a"], [[0, 0, 0]], [0, 0, 0], 100, 2**32) }.to raise_error(RangeError)
   end
 
-  # allium: docs/requirements/extension-hotpaths.allium default fade-cost
+  # allium: default/fade-cost
   it "gives every cell the color of a cell by cell fade" do
     known = { black: [0, 0, 0], red: [255, 0, 0], green: [0, 128, 0], blue: [0, 0, 255], white: [255, 255, 255] }
     kept = [:reset, :yellow, :magenta, :cyan, :gray, :dark_gray, :light_blue, Ratatui::Color.indexed(1)]

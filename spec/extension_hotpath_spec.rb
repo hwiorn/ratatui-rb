@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# allium: docs/requirements/extension-hotpaths.allium default native-copy
+# allium: default/native-copy
 RSpec.describe "Ratatui::Buffer#copy_viewport_to" do
   def rect(...) = Ratatui::Rect.new(...)
 
@@ -86,6 +86,7 @@ RSpec.describe "Ratatui::Buffer#copy_viewport_to" do
     expect(target.lines).to eq(["  "])
   end
 
+  # allium: default/forced-width-copy
   it "copies a cell with a forced width whole, whatever its symbol measures" do
     symbol = "\e_Ga=T;#{"QUJD" * 50}\e\\x"
     source = Ratatui::Buffer.empty(rect(0, 0, 2, 1))
@@ -125,7 +126,7 @@ RSpec.describe "Ratatui::Buffer#copy_viewport_to" do
   end
 end
 
-# allium: docs/requirements/extension-hotpaths.allium default foreground-exchange
+# allium: default/foreground-exchange
 RSpec.describe "Foreground colors in bulk" do
   def rect(...) = Ratatui::Rect.new(...)
 

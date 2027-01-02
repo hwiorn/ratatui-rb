@@ -136,7 +136,7 @@ RSpec.describe Ratatui::Image do
       .to raise_error(ArgumentError, /decoded image exceeds pixel limit/)
   end
 
-  # allium: docs/requirements/extension-hotpaths.allium default image-draw
+  # allium: default/image-draw
   %w[kitty sixel].each do |protocol|
     it "draws the #{protocol} packet with one native call" do
       image = Ratatui::Image::ProtocolImage.new(png, protocol: protocol, width: 5, height: 3)
@@ -153,7 +153,7 @@ RSpec.describe Ratatui::Image do
     end
   end
 
-  # allium: docs/requirements/extension-hotpaths.allium default encode-concurrency
+  # allium: default/encode-concurrency
   it "lets other threads run while it encodes" do
     rows = ("\0".b + "\x40\x80\xC0".b * 1500) * 1500
     chunk = ->(type, data) { [data.bytesize].pack("N") + type + data + [Zlib.crc32(type + data)].pack("N") }

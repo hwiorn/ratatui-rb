@@ -881,7 +881,7 @@ RSpec.describe "TextArea multiline literal paste" do
   end
 end
 
-# allium: docs/requirements/extension-hotpaths.allium default styled-equivalence
+# allium: default/styled-equivalence
 RSpec.describe "TextArea styled rows" do
   def expected_cells(line, width, base, selected, from, to)
     column = offset = 0
@@ -937,7 +937,7 @@ RSpec.describe "TextArea styled rows" do
   end
 end
 
-# allium: docs/requirements/extension-hotpaths.allium default editing-cost
+# allium: default/editing-cost
 RSpec.describe "TextArea incremental layout" do
   def fresh(text, area)
     copy = Ratatui::TextArea.new(text.text.split("\n", -1), word_wrap: text.word_wrap, line_numbers: text.line_numbers)
@@ -1033,7 +1033,7 @@ RSpec.describe "TextArea incremental layout" do
   end
 end
 
-# allium: docs/requirements/extension-hotpaths.allium default history-memory
+# allium: default/history-memory
 RSpec.describe "TextArea history" do
   def state(text) = [text.text, text.cursor, text.instance_variable_get(:@anchor)]
 
@@ -1139,7 +1139,7 @@ RSpec.describe "TextArea history" do
   end
 end
 
-# allium: docs/requirements/extension-hotpaths.allium default cluster-width
+# allium: default/cluster-width
 RSpec.describe "TextArea grapheme widths" do
   it "agree with Span for every character of the basic plane" do
     text = Ratatui::TextArea.new
@@ -1158,7 +1158,7 @@ RSpec.describe "TextArea grapheme widths" do
   end
 end
 
-# allium: docs/requirements/extension-hotpaths.allium default cluster-width
+# allium: default/cluster-width
 RSpec.describe "TextArea lines of one character graphemes" do
   it "take text in another encoding" do
     text = Ratatui::TextArea.new(["한글 abc".encode("EUC-KR")])
@@ -1195,7 +1195,7 @@ RSpec.describe "TextArea lines of one character graphemes" do
   end
 end
 
-# allium: docs/requirements/extension-hotpaths.allium default cluster-width
+# allium: default/cluster-width
 RSpec.describe "TextArea word wrapping of plain lines" do
   it "equals the grapheme path" do
     fast = Ratatui::TextArea.new([], word_wrap: true)

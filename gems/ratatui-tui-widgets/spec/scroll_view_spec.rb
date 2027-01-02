@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 require "spec_helper"
 
-# allium: docs/requirements/extension-hotpaths.allium default scroll-equivalence
+# allium: default/scroll-equivalence
 RSpec.describe "ScrollView" do
   def build_view
     view = Ratatui::Widgets::ScrollView.new(6, 3)

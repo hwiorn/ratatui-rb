@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# allium: docs/requirements/extension-hotpaths.allium default widget-redraw
+# allium: default/widget-redraw
 RSpec.describe "Redrawing an unchanged widget" do
   let(:area) { Ratatui::Rect.new(0, 0, 80, 24) }
 

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# allium: docs/requirements/extension-hotpaths.allium default widget-redraw
+# allium: default/widget-redraw
 RSpec.describe "Ratatui::Interact::TreeView redraw" do
   let(:tree) do
     Ratatui::Interact::TreeView.new(
