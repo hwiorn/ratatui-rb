@@ -7,6 +7,10 @@ require "ratatui/textarea"
 require "tlruby"
 require "tlruby/tui/editor"
 
+def cells(terminal)
+  terminal.buffer.content.map { |cell| [cell.symbol, cell.style, cell.diff_option, cell.diff_width] }
+end
+
 def measure(name)
   10.times { yield }
   samples = Array.new(5) do
@@ -44,7 +48,7 @@ end
   right = Ratatui::Terminal.test(100, 40)
   draw_text.call(left)
   draw_editor.call(right)
-  puts "#{name}: same screen: #{left.lines == right.lines}"
+  puts "#{name}: same screen: #{cells(left) == cells(right)}"
   measure("#{name} textarea") do
     text.insert_str("x")
     draw_text.call(left)
@@ -57,5 +61,5 @@ end
     editor.perform("tui.editor.deleteCharBackward")
     draw_editor.call(right)
   end
-  puts "#{name}: same screen after: #{left.lines == right.lines}"
+  puts "#{name}: same screen after: #{cells(left) == cells(right)}"
 end

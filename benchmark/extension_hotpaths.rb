@@ -1,5 +1,8 @@
 # frozen_string_literal: true
-# Remote-only, equal buffer output before comparing Ruby/native call costs.
+# Costs of a styled TextArea and a ScrollView that show the same text. Only the
+# text is compared here: the cursor line of the TextArea is red on purpose. Cell
+# by cell equality with the former code is in spec/extension_hotpath_spec.rb and
+# gems/ratatui-textarea/spec/textarea_spec.rb.
 require "json"
 require "ratatui"
 require "ratatui/textarea"
@@ -28,30 +31,31 @@ run_text = -> { frame.draw { |f| text.render(f, area) }; frame.lines }
 run_view = -> { frame.draw { |f| view.render(f, area, state) }; frame.lines }
 text_lines = run_text.call
 view_lines = run_view.call
-raise "styled and view outputs differ" unless text_lines == view_lines
-class << Ratatui::Frame
-end
+raise "styled and view lines differ" unless text_lines == view_lines
 calls = Hash.new(0)
-mod = Module.new do
-  define_method(:set_cell) do |*args|
-    calls[:set_cell] += 1
-    super(*args)
-  end
-  define_method(:set_string) do |*args|
-    calls[:set_string] += 1
-    super(*args)
+counter = lambda do |*names|
+  Module.new do
+    names.each do |name|
+      define_method(name) do |*args|
+        calls[name] += 1
+        super(*args)
+      end
+    end
   end
 end
-Ratatui::Frame.prepend(mod)
+Ratatui::Frame.prepend(counter.call(:set_cell, :set_string))
+Ratatui::Buffer.prepend(counter.call(:copy_viewport_to))
 results = {}
 { textarea_styled: run_text, scroll_view: run_view }.each do |name, work|
   calls.clear
   work.call
   native_calls = calls.dup
+  raise "no native call counted for #{name}" if native_calls.empty?
+
   samples = measure(50) { work.call }
   results[name] = { native_calls: native_calls, samples: samples,
     median_us: samples.map { |x| x[:us] }.sort[2], median_alloc: samples.map { |x| x[:alloc] }.sort[2] }
 end
 frame.close
 puts JSON.pretty_generate(ruby: RUBY_DESCRIPTION, revision: IO.popen(["git", "rev-parse", "HEAD"], &:read).strip,
-  equal_buffer_output: true, area: [80, 12], logical_rows: 1000, results: results)
+  equal_lines: true, area: [80, 12], logical_rows: 1000, results: results)

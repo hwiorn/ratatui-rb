@@ -40,7 +40,8 @@ left_calls = counts.dup
 counts.clear
 right.call
 right_calls = counts.dup
-raise "paint differs" unless a.lines == b.lines
+cells = ->(terminal) { terminal.buffer.content.map { |cell| [cell.symbol, cell.style, cell.diff_option, cell.diff_width] } }
+raise "paint differs" unless cells.call(a) == cells.call(b)
 measure = lambda do |operation|
   5.times { operation.call }
   samples = 5.times.map do
