@@ -76,3 +76,5 @@ Painting measured every grapheme of rows that the layout had already cut to the 
 Rejected: after `lines` was read, copying only the changed middle of the document for each undo step (shared head and tail found by halving) cut an edit from 124us to 80us but raised the memory of 3000 edits from 20MB to 36-40MB. Callers that only read the document should use `text`, which keeps the cheap path.
 
 Drawing an encoded image (2027-01-02, neb Ruby 4.0.1, `benchmark/extension_native_hotpaths.rb`): a 40x20 Kitty image went from 108us to 14us and a Sixel image from 110us to 15us, from 800 native calls to one. Every packet cell whose symbol holds an escape sequence has a forced width of one, and `copy_viewport_to` now goes by a forced width instead of measuring the symbol.
+
+Small fades (ratatui-tachyonfx 0.1.3): FadeTo filled a scratch buffer of 1000 columns whatever the area was, so one cell took as long as 120. tlruby fades an arriving answer a few cells at a time. The buffer now has as many columns as there are cells, up to 1000. ratatui-image takes the same version without a change, since one tag names the binaries of both.

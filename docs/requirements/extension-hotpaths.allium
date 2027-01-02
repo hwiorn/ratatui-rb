@@ -11,3 +11,4 @@ default cluster-width: a grapheme is measured for wrapping → the width equals 
 default widget-redraw: a BigText, Equalizer, Popup, QRCode or TreeView that did not change is rendered again → its text is not measured, its glyphs and matrix not converted and its tree not walked again, and the target gets the same cells as from a new widget
 default forced-width-copy: a copied cell has a forced width → that width and not its symbol's decides what it covers, so a cell that carries an escape sequence is copied whole
 default image-draw: an encoded image is drawn → one native call gives the target the cells of the packet
+default small-fade: FadeTo renders a few cells → the work grows with those cells and has no part for a thousand

@@ -101,4 +101,30 @@ RSpec.describe Ratatui::Tachyonfx do
     expect(buffer.foregrounds(buffer.area)).to eq([1, 1, 2, 3].pack("C4") * 3001)
     expect { effect.render(buffer, Ratatui::Rect.new(0, 0, 1, 2), elapsed_ms: 1) }.to raise_error(ArgumentError)
   end
+
+  # allium: default/small-fade
+  it "costs less for one cell than for a thousand" do
+    effect = Ratatui::Tachyonfx::FadeTo.new([1, 2, 3], duration_ms: 1000)
+    buffer = Ratatui::Buffer.filled(Ratatui::Rect.new(0, 0, 1000, 1), Ratatui::Cell.new("x").set_fg(:red))
+    time = lambda do |width|
+      area = Ratatui::Rect.new(0, 0, width, 1)
+      Array.new(300) do
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        effect.render(buffer, area, elapsed_ms: 1)
+        Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      end.min
+    end
+    expect(time.call(1)).to be < time.call(1000) / 3
+  end
+
+  it "fades every number of cells around a row of the scratch buffer" do
+    effect = Ratatui::Tachyonfx::FadeTo.new([1, 2, 3], duration_ms: 1)
+    buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, 2001, 1))
+    [0, 1, 2, 999, 1000, 1001, 1999, 2000, 2001].each do |width|
+      area = Ratatui::Rect.new(0, 0, width, 1)
+      buffer.set_foregrounds(buffer.area, [2, 0, 0, 1].pack("C4") * 2001)
+      effect.render(buffer, area, elapsed_ms: 1)
+      expect(buffer.foregrounds(buffer.area)).to eq([1, 1, 2, 3].pack("C4") * width + [2, 0, 0, 1].pack("C4") * (2001 - width))
+    end
+  end
 end

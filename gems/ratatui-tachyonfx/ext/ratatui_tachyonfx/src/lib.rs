@@ -1,7 +1,7 @@
 use magnus::{function, prelude::*, Error, RString, Ruby};
 use ratatui_core::{buffer::Buffer, layout::Rect, style::Color};
 
-/// The width of the scratch buffer for a packed grid. A fade gives every cell a
+/// The most columns of the scratch buffer for a packed grid. A fade gives every cell a
 /// color from its own one, so the shape of the grid does not matter.
 const SCRATCH_WIDTH: usize = 1000;
 
@@ -45,8 +45,9 @@ fn fade_foregrounds(
     if packed.len() % 4 != 0 || count > 1_000_000 {
         return Err(bad("four color bytes per cell and at most one million cells required"));
     }
-    let height = count.div_ceil(SCRATCH_WIDTH);
-    let mut buffer = Buffer::empty(Rect::new(0, 0, SCRATCH_WIDTH as u16, height as u16));
+    let width = count.clamp(1, SCRATCH_WIDTH);
+    let height = count.div_ceil(width);
+    let mut buffer = Buffer::empty(Rect::new(0, 0, width as u16, height as u16));
     for (cell, color) in buffer.content.iter_mut().zip(packed.chunks_exact(4)) {
         cell.fg = source_color(color).unwrap_or(Color::Reset);
     }
