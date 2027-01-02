@@ -1079,6 +1079,37 @@ RSpec.describe "TextArea history" do
     end
   end
 
+  edits = {
+    insert_str: ["a\nb"], insert_char: ["z"], insert_newline: [], delete_char: [], delete_next_char: [],
+    delete_line_by_head: [], delete_line_by_end: [], delete_word: [], delete_next_word: [], clear: []
+  }
+
+  it "covers every public edit" do
+    recording = Ratatui::TextArea.public_instance_methods(false).select do |name|
+      name.to_s.match?(/\A(insert|delete|clear)/)
+    end
+    expect(edits.keys).to match_array(recording)
+  end
+
+  edits.each do |name, arguments|
+    it "undoes #{name} from the head, middle and end of a line" do
+      [[0, 0], [1, 0], [1, 2], [1, 5], [2, 5]].each do |row, column|
+        text = Ratatui::TextArea.new(["one 1", "two 2", "six 6"])
+        row.times { text.move_cursor(:down) }
+        column.times { text.move_cursor(:forward) }
+        before = state(text)
+        text.public_send(name, *arguments)
+        after = state(text)
+        next if after == before
+
+        text.undo
+        expect(state(text)).to eq(before), "undo at #{[row, column]}"
+        text.redo_edit
+        expect(state(text)).to eq(after), "redo at #{[row, column]}"
+      end
+    end
+  end
+
   it "keeps whole states when the lines are exposed and changed from outside" do
     text = Ratatui::TextArea.new(%w[a b c])
     text.insert_str("1")

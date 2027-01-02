@@ -469,13 +469,15 @@ module Ratatui
       true
     end
 
+    # Runs one edit and records it as one undo step. The block may replace,
+    # add or remove lines only from the upper to the lower of the cursor rows
+    # before and after it: step_back_to records no other line.
     def edit(preserve_selection: false)
       before = snapshot
       @lines = @lines.dup unless @lines_escaped
       yield
       unless @lines_escaped
-        # All existing strings are already owned/frozen. Only rows at the
-        # old and new cursor span can be replaced by an internal edit.
+        # The other strings are already owned and frozen.
         first = [before[:row], @row].min
         last = [[before[:row], @row].max, @lines.length - 1].min
         first.upto(last) { |index| @lines[index].freeze }
