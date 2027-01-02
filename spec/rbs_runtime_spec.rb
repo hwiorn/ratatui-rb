@@ -19,7 +19,8 @@ module RbsCoverage
 
   # Optional gems add constants under Ratatui; a core-only signature check
   # must ignore their namespaces without silently ignoring new core APIs.
-  OPTIONAL_NAMESPACES = ["Ratatui::TextArea", "Ratatui::Widgets::TuiWidgets",
+  OPTIONAL_NAMESPACES = ["Ratatui::TextArea", "Ratatui::Interact", "Ratatui::Spinner",
+                         "Ratatui::Image", "Ratatui::Tachyonfx", "Ratatui::Widgets::TuiWidgets",
                          "Ratatui::Widgets::Card", "Ratatui::Widgets::Popup",
                          "Ratatui::Widgets::Equalizer", "Ratatui::Widgets::BoxChar",
                          "Ratatui::Widgets::BigText", "Ratatui::Widgets::BigTextFonts",
@@ -88,11 +89,13 @@ RSpec.describe "RBS signatures" do
   end
 
   it "keeps core signature coverage when optional gems are already loaded" do
-    paths = %w[ratatui-textarea ratatui-tui-widgets].map { |name| File.expand_path("../gems/#{name}/lib", __dir__) }
+    paths = %w[ratatui-textarea ratatui-tui-widgets ratatui-interact ratatui-spinner].map { |name| File.expand_path("../gems/#{name}/lib", __dir__) }
     $LOAD_PATH.unshift(*paths)
     begin
       require "ratatui/textarea"
       require "ratatui/tui_widgets"
+      require "ratatui/interact"
+      require "ratatui/spinner"
       expect(RbsCoverage.unsigned(File.dirname(signature_file))).to be_empty
     ensure
       paths.each { |path| $LOAD_PATH.delete(path) }
