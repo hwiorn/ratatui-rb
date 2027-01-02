@@ -64,7 +64,7 @@ Redrawing unchanged widgets (2027-01-02, neb Ruby 4.0.1, `benchmark/extension_wi
 
 Each widget keeps what it derived from its input: glyph rows, the measured body, the drawn matrix, the open rows. 2040 seeded renders over a filled buffer gave the same cells and the same errors with the old and the new code. BoxChar, Card, TextPrompt, ListPicker, Button and Spinner take 35us or less and were left alone.
 
-Whole frames against tlruby (2027-01-02, neb Ruby 4.0.1, `benchmark/extension_editor_drawing.rb`): type a character at the end of 1000 lines, draw 100x40, delete it, draw again. Both screens have equal lines before and after the run. tlruby is its editor at 06492cf painted with one `set_string` per row, not its whole application.
+Whole frames against tlruby (2027-01-02, neb Ruby 4.0.1, `benchmark/extension_editor_drawing.rb`): type a character at the end of 1000 lines, draw 100x40, delete it, draw again. The benchmark fails unless every cell of both screens is equal before and after the run. tlruby is its editor at 06492cf painted with one `set_string` per row, not its whole application.
 
 | document | TextArea before | TextArea after | tlruby |
 |---|---|---|---|

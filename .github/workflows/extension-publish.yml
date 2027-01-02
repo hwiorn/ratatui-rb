@@ -1,0 +1,86 @@
+---
+name: Publish extension gems
+# Run on an optional-native-v* tag. With the id of the successful "Optional
+# native binary gems" run of that tag it publishes every extension gem, without
+# one only those that have no native code. Published files are skipped.
+'on':
+  workflow_dispatch:
+    inputs:
+      native_run:
+        description: Run id of the verified native binaries
+        required: false
+        default: ''
+permissions:
+  contents: read
+concurrency: extension-publish
+jobs:
+  prepare:
+    if: startsWith(github.ref, 'refs/tags/optional-native-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+    - uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: '4.0'
+    - name: Check where the binaries come from
+      if: inputs.native_run != ''
+      env:
+        GH_TOKEN: ${{ github.token }}
+        NATIVE_RUN: ${{ inputs.native_run }}
+      run: |
+        origin=$(gh run view "$NATIVE_RUN" --json headSha,conclusion,event,workflowName \
+          --jq '[.headSha, .conclusion, .event, .workflowName] | join("|")')
+        test "$origin" = "$GITHUB_SHA|success|push|Optional native binary gems"
+    - if: inputs.native_run != ''
+      uses: actions/download-artifact@v5
+      with:
+        name: verified-extension-gems
+        path: dist
+        run-id: ${{ inputs.native_run }}
+        github-token: ${{ github.token }}
+    - if: inputs.native_run != ''
+      working-directory: dist
+      run: sha256sum -c SHA256SUMS
+    - run: ruby script/publish_extensions.rb prepare dist
+    - name: Install the source gems that will be published
+      env:
+        NATIVE_RUN: ${{ inputs.native_run }}
+      run: |
+        gem install ratatui-rb --version 0.6.4 --no-document
+        find dist -regextype posix-extended -regex '.*-[0-9]+\.[0-9]+\.[0-9]+\.gem' -print0 |
+          xargs -0 gem install --no-document
+        ruby -e '%w[textarea tui_widgets interact spinner].each { |name| require "ratatui/#{name}" }'
+        if [ -n "$NATIVE_RUN" ]; then ruby script/verify_extension_native.rb; fi
+    - uses: actions/upload-artifact@v4
+      with:
+        name: extension-release
+        path: dist
+        if-no-files-found: error
+  publish:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+    - uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: '4.0'
+    - uses: actions/download-artifact@v5
+      with:
+        name: extension-release
+        path: dist
+    - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+    - run: ruby ../script/publish_extensions.rb publish
+      working-directory: dist

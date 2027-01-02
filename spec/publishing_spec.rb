@@ -47,4 +47,62 @@ RSpec.describe "RubyGems publication" do
       end
     end
   end
+
+  describe "of the extension gems" do
+    let(:jobs) { YAML.safe_load_file(".github/workflows/extension-publish.yml").fetch("jobs") }
+
+    it "gives OIDC only to the job that pushes prepared files" do
+      publish = jobs.fetch("publish")
+      expect(publish.fetch("needs")).to eq("prepare")
+      expect(publish.fetch("environment")).to eq("release")
+      expect(publish.fetch("permissions")).to eq("contents" => "read", "id-token" => "write")
+      expect(publish.fetch("steps").filter_map { |step| step["run"] }.join).not_to include("gem build", "prepare")
+      prepare = jobs.fetch("prepare")
+      expect(prepare.fetch("if")).to include("refs/tags/optional-native-v")
+      expect(prepare.fetch("permissions")).to eq("contents" => "read", "actions" => "read")
+    end
+
+    it "takes binaries only from a successful tag run of the same commit and installs the source gems" do
+      script = jobs.fetch("prepare").fetch("steps").filter_map { |step| step["run"] }.join("\n")
+      expect(script).to include("headSha", "$GITHUB_SHA|success|push|Optional native binary gems", "sha256sum -c SHA256SUMS",
+                                "gem install ratatui-rb --version #{Ratatui::VERSION}", "verify_extension_native.rb")
+      expect(script).not_to include("${{")
+    end
+
+    it "lists one source gem for each extension and every platform of the native ones" do
+      require_relative "../script/publish_extensions"
+      versions = ExtensionPublisher.versions
+      expect(versions.keys).to match_array(Dir["gems/*/"].map { |path| File.basename(path) })
+      pure = ExtensionPublisher.files(versions, native: false)
+      expect(pure).to contain_exactly(*%w[interact spinner textarea tui-widgets].map do |name|
+        "ratatui-#{name}-#{versions.fetch("ratatui-#{name}")}.gem"
+      end)
+      all = ExtensionPublisher.files(versions, native: true)
+      expect(all.size).to eq(4 + 2 * 10)
+      image = versions.fetch("ratatui-image")
+      expect(all).to include("ratatui-image-#{image}.gem", "ratatui-image-#{image}-arm64-darwin.gem")
+      expect(all.index("ratatui-image-#{image}.gem")).to be > all.index("ratatui-image-#{image}-arm64-darwin.gem")
+    end
+
+    it "skips what is published and rejects a changed binary, a wrong sum and a wrong set" do
+      require_relative "../script/publish_extensions"
+      files = ["ratatui-image-1.2.3-arm64-darwin.gem", "ratatui-image-1.2.3.gem"]
+      Dir.mktmpdir do |dir|
+        Dir.chdir(dir) do
+          files.each { |name| File.write(name, name) }
+          sums = files.to_h { |file| [file, Digest::SHA256.file(file).hexdigest] }
+          pending = ->(remote, expected = files, given = sums) { ExtensionPublisher.pending(expected, given, remote) }
+          expect(pending.call({})).to eq(files)
+          expect(pending.call(sums)).to be_empty
+          # Each run packs the source gem anew, so its bytes may differ.
+          expect(pending.call({ files.last => "other" })).to eq([files.first])
+          expect { pending.call({ files.first => "other" }) }.to raise_error(/conflict/)
+          expect { pending.call({}, files + ["x.gem"]) }.to raise_error(/package set/)
+          expect { pending.call({}, files, sums.slice(files.first)) }.to raise_error(/package set/)
+          File.write(files.last, "changed")
+          expect { pending.call({}) }.to raise_error(/checksum/)
+        end
+      end
+    end
+  end
 end

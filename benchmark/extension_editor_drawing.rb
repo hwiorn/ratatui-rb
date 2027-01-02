@@ -48,7 +48,8 @@ end
   right = Ratatui::Terminal.test(100, 40)
   draw_text.call(left)
   draw_editor.call(right)
-  puts "#{name}: same screen: #{cells(left) == cells(right)}"
+  raise "#{name}: screens differ" unless cells(left) == cells(right)
+
   measure("#{name} textarea") do
     text.insert_str("x")
     draw_text.call(left)
@@ -61,5 +62,5 @@ end
     editor.perform("tui.editor.deleteCharBackward")
     draw_editor.call(right)
   end
-  puts "#{name}: same screen after: #{cells(left) == cells(right)}"
+  raise "#{name}: screens differ after editing" unless cells(left) == cells(right)
 end
