@@ -63,3 +63,12 @@ Redrawing unchanged widgets (2027-01-02, neb Ruby 4.0.1, `benchmark/extension_wi
 | TreeView, 10100 open rows | 2477us, 20459 | 42us, 56 |
 
 Each widget keeps what it derived from its input: glyph rows, the measured body, the drawn matrix, the open rows. 2040 seeded renders over a filled buffer gave the same cells and the same errors with the old and the new code. BoxChar, Card, TextPrompt, ListPicker, Button and Spinner take 35us or less and were left alone.
+
+Whole frames against tlruby (2027-01-02, neb Ruby 4.0.1, `benchmark/extension_editor_drawing.rb`): type a character at the end of 1000 lines, draw 100x40, delete it, draw again. Both screens have equal lines before and after the run. tlruby is its editor at 06492cf painted with one `set_string` per row, not its whole application.
+
+| document | TextArea before | TextArea after | tlruby |
+|---|---|---|---|
+| ASCII | not measured | 265us, 283 allocations | 670us, 586 |
+| Korean | 2560us, 5232 | 375us, 271 | 790us, 691 |
+
+Painting measured every grapheme of rows that the layout had already cut to the width. Plain rows that fit are now painted as they are, and word wrapping of plain Korean lines went from 76us to 16us per key pair. The core calls that tlruby makes most often cost 0.1 to 0.3us each and were left alone.

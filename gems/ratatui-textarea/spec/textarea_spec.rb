@@ -1163,3 +1163,38 @@ RSpec.describe "TextArea lines of one character graphemes" do
     expect(simple).to be > 500
   end
 end
+
+# allium: docs/requirements/extension-hotpaths.allium default cluster-width
+RSpec.describe "TextArea word wrapping of plain lines" do
+  it "equals the grapheme path" do
+    fast = Ratatui::TextArea.new([], word_wrap: true)
+    slow = Ratatui::TextArea.new([], word_wrap: true)
+    allow(slow).to receive_messages(single_characters?: false, printable_ascii?: false)
+    random = Random.new(11)
+    1500.times do
+      line = Array.new(random.rand(25)) { ["a", "b", " ", " ", "가", "힣", "界", "ぁ", "\t", "é"][random.rand(random.rand(2).zero? ? 8 : 10)] }.join
+      width = random.rand(1..12)
+      expect(fast.send(:wrap_line, line, width)).to eq(slow.send(:wrap_line, line, width)), "#{line.inspect} at #{width}"
+    end
+  end
+
+  it "clips like the grapheme path and returns a fitting row as it is" do
+    fast = Ratatui::TextArea.new
+    slow = Ratatui::TextArea.new
+    allow(slow).to receive_messages(single_characters?: false, printable_ascii?: false)
+    random = Random.new(12)
+    1500.times do
+      line = Array.new(random.rand(12)) { ["a", " ", "가", "界", "ヺ", "\t", "é", "e\u0301"].sample(random: random) }.join
+      width = random.rand(0..14)
+      expect(fast.send(:clip_display_cells, line, width)).to eq(slow.send(:clip_display_cells, line, width)), "#{line.inspect} at #{width}"
+    end
+    row = "한글 단어 abc"
+    expect(fast.send(:clip_display_cells, row, 13)).to equal(row)
+  end
+
+  it "measures a plain Korean line without a native call" do
+    text = Ratatui::TextArea.new([], word_wrap: true)
+    expect(Ratatui::Span).not_to receive(:raw)
+    expect(text.send(:wrap_line, "한글 단어 abc", 6).map { |piece| piece[:text] }).to eq(["한글 ", "단어 ", "abc"])
+  end
+end

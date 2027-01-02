@@ -713,8 +713,7 @@ module Ratatui
         end
       end
 
-      # In such a line a character has one byte and one cell, or three and two.
-      if !line.ascii_only? && single_characters?(line) && (line.length + line.bytesize) / 2 <= width
+      if !line.ascii_only? && plain?(line) && plain_width(line) <= width
         return [{ text: line.dup, start: start, end: start + line.length }]
       end
 
@@ -736,6 +735,16 @@ module Ratatui
       pieces
     end
 
+    # Whether a line has only graphemes of one character whose width is known.
+    def plain?(text)
+      text.ascii_only? ? printable_ascii?(text) : single_characters?(text)
+    end
+
+    # A character of a plain line has one byte and one cell, or three and two.
+    def plain_width(text)
+      (text.length + text.bytesize) / 2
+    end
+
     # Whether every character is one cell wide and a grapheme of its own.
     def printable_ascii?(text)
       text.match?(/\A[ -~]*\z/)
@@ -754,16 +763,16 @@ module Ratatui
     # Greedy word wrapping in display cells, retaining whitespace and original
     # codepoint offsets. Oversized tokens use the same grapheme-safe splitter.
     def wrap_by_word(line, width)
-      ascii = printable_ascii?(line)
-      return [{ text: line.dup, start: 0, end: line.length }] if ascii && line.length.between?(1, width)
+      plain = plain?(line)
+      return [{ text: line.dup, start: 0, end: line.length }] if plain && plain_width(line).between?(1, width)
 
       pieces = []
       text = +""
       start = 0
       used = 0
-      tokens = ascii ? line.scan(/\A +|[^ ]+ */) : word_tokens(line)
+      tokens = plain ? line.scan(/\A +|[^ ]+ */) : word_tokens(line)
       tokens.each do |token|
-        cells = ascii || printable_ascii?(token) ? token.length : Ratatui::Span.raw(token).width
+        cells = plain?(token) ? plain_width(token) : Ratatui::Span.raw(token).width
         if !text.empty? && used + cells > width
           pieces << { text: text, start: start, end: start + text.length }
           start += text.length
@@ -864,6 +873,7 @@ module Ratatui
 
     def clip_display_cells(text, width)
       return text if text.ascii_only? && text.bytesize <= width
+      return text if !text.ascii_only? && plain?(text) && plain_width(text) <= width
 
       used = 0
       text.scan(/\X/).take_while do |cluster|
