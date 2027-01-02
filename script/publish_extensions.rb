@@ -32,6 +32,11 @@ module ExtensionPublisher
     file.match?(/-\d+\.\d+\.\d+\.gem\z/)
   end
 
+  # Whether a directory has verified binaries.
+  def self.native?(directory)
+    Dir["#{directory}/*.gem"].any? { |file| !source?(file) }
+  end
+
   def self.pending(files, sums, remote)
     raise "unexpected package set" unless [Dir["*.gem"].sort, sums.keys.sort].all?(files.sort)
 
@@ -53,8 +58,7 @@ module ExtensionPublisher
 
     FileUtils.mkdir_p(directory)
     output = File.expand_path(directory)
-    native = Dir["#{output}/*.gem"].any?
-    wanted = files(versions, native: native)
+    wanted = files(versions, native: native?(output))
     missing = wanted.reject { |file| source?(file) || File.file?("#{output}/#{file}") }
     raise "missing binaries: #{missing.join(", ")}" if missing.any?
 
@@ -68,9 +72,8 @@ module ExtensionPublisher
   end
 
   def self.publish
-    native = Dir["*.gem"].any? { |file| !source?(file) }
     remote = versions.keys.map { |name| Publisher.remote(name) }.reduce({}, :merge)
-    pending(files(versions, native: native), Publisher.sums, remote).each { |file| Publisher.push(file) }
+    pending(files(versions, native: native?(".")), Publisher.sums, remote).each { |file| Publisher.push(file) }
   end
 end
 

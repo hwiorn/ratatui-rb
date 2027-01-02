@@ -52,7 +52,8 @@ jobs:
       env:
         NATIVE_RUN: ${{ inputs.native_run }}
       run: |
-        gem install ratatui-rb --version 0.6.4 --no-document
+        rustup default stable
+        gem install ratatui-rb --version "$(ruby -r ./lib/ratatui/version -e 'print Ratatui::VERSION')" --no-document
         find dist -regextype posix-extended -regex '.*-[0-9]+\.[0-9]+\.[0-9]+\.gem' -print0 |
           xargs -0 gem install --no-document
         ruby -e '%w[textarea tui_widgets interact spinner].each { |name| require "ratatui/#{name}" }'

@@ -65,7 +65,7 @@ RSpec.describe "RubyGems publication" do
     it "takes binaries only from a successful tag run of the same commit and installs the source gems" do
       script = jobs.fetch("prepare").fetch("steps").filter_map { |step| step["run"] }.join("\n")
       expect(script).to include("headSha", "$GITHUB_SHA|success|push|Optional native binary gems", "sha256sum -c SHA256SUMS",
-                                "gem install ratatui-rb --version #{Ratatui::VERSION}",
+                                "gem install ratatui-rb --version \"$(ruby -r ./lib/ratatui/version", "rustup default stable",
                                 "verify_extension_native.rb source", "publish_extensions.rb prepare dist \"$GITHUB_REF_NAME\"")
       expect(script).not_to include("${{")
     end
@@ -94,6 +94,17 @@ RSpec.describe "RubyGems publication" do
         File.write("#{dir}/ratatui-image-#{version}-arm64-darwin.gem", "x")
         expect { ExtensionPublisher.prepare(dir, tag) }.to raise_error(/missing binaries: .*ratatui-tachyonfx/)
         expect(Dir["#{dir}/*"].size).to eq(1)
+      end
+    end
+
+    it "takes binaries, and not source gems, as a sign of a native release" do
+      require_relative "../script/publish_extensions"
+      Dir.mktmpdir do |dir|
+        expect(ExtensionPublisher.native?(dir)).to be(false)
+        File.write("#{dir}/ratatui-spinner-0.1.0.gem", "")
+        expect(ExtensionPublisher.native?(dir)).to be(false)
+        File.write("#{dir}/ratatui-image-0.1.2-x86_64-darwin.gem", "")
+        expect(ExtensionPublisher.native?(dir)).to be(true)
       end
     end
 
