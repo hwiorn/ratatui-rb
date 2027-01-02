@@ -17,3 +17,4 @@ Evidence on Linux for `spec/terminal_input_spec.rb`, "reads keys when the termin
 - Without the change (`ext/ratatui_rb/src/terminal.rs` of fc339b8, Linux 6.8 x86_64, Ruby 3.1.2) the child ends with "unexpected end of file (RuntimeError)" from `poll`. With it the example passes.
 - CI run 53287626456 of 9f9bb7a names the example in its log and has no failures on ubuntu-latest with Ruby 3.1, 3.4 and 4.0 (626 examples each) and on macos-latest with Ruby 4.0. So does run 53289084212 of 573c3d1, which only changes versions.
 - The whole suite on the Linux instance at 9f9bb7a: 651 examples, 0 failures, 2 pending.
+- The raw output of these runs, without and with the change, is in `docs/requirements/evidence/clear-before-poll-linux.log`.

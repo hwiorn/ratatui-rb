@@ -1,0 +1,69 @@
+Raw output behind the Linux evidence for RB64 (Terminal#clear before the first Events.poll).
+
+1. Linux instance, x86_64, Ruby 3.1.2, before the commit 9f9bb7a was made.
+   "without the fix": ext/ratatui_rb/src/terminal.rs as in fc339b8, with the new example.
+   "with the fix": the same tree with the change. Between both the extension was compiled.
+   The output was filtered when it was taken: the lines around the first failure and the
+   summaries, each cut after 260 characters. The last two summaries are those of
+   terminal_input + terminal_reports and terminal_mouse + terminal + frame_buffer.
+
+== without the fix
+  1) Ratatui::Events terminal input reading the terminal reads keys when the terminal was cleared before the first poll
+     Failure/Error: raise "PTY child ended with #{result.inspect}, expected exit #{status}: #{output.inspect}"
+
+     RuntimeError:
+       PTY child ended with #<Process::Status: pid 580289 exit 1>, expected exit 0: "\e[?1049h\e[6n\e[2J\e[1;1H-e:4:in `poll': \e[1munexpected end of file (\e[1;4mRuntimeError\e[m\e[1m)\e[m\n\tfrom -e:4:in `<main>'\n\e[?1049l"
+     # ./spec/support/pty.rb:82:in `pty_session'
+     # ./spec/support/pty.rb:47:in `block in pty_eval'
+     # ./spec/support/pty.rb:45:in `pty_eval'
+     # ./spec/terminal_input_spec.rb:98:in `block (3 levels) in <top (required)>'
+
+--
+1 example, 1 failure
+
+Failed examples:
+
+rspec ./spec/terminal_input_spec.rb:97 # Ratatui::Events terminal input reading the terminal reads keys when the terminal was cleared before the first poll
+
+Randomized with seed 41666
+
+== with the fix
+1 example, 0 failures
+
+Randomized with seed 14757
+
+66 examples, 0 failures, 2 pending
+88 examples, 0 failures
+
+2. GitHub Actions, CI run 53287626456 of 9f9bb7a: lines of the job logs, with their line numbers.
+   https://github.com/hwiorn/ratatui-rb/actions/runs/53287626456
+
+job 165024594523
+121:2027-01-02T11:00:34.9839114Z 9f9bb7a65b233b7686ff366f90cffc164de78923
+175:2027-01-02T11:00:37.8716280Z ruby 4.0.10 (2026-11-19 revision a704b7cd95) +PRISM [x86_64-linux]
+860:2027-01-02T11:01:59.2740227Z     reports three waiting Esc presses as three Esc keys
+861:2027-01-02T11:01:59.5789385Z     reports Esc before Alt and a letter as Esc and that key with Alt
+862:2027-01-02T11:01:59.5789883Z   reading the terminal
+863:2027-01-02T11:01:59.7341535Z     reads keys when the terminal was cleared before the first poll
+864:2027-01-02T11:02:01.8435838Z     returns from poll while only the start of an escape sequence has arrived
+1640:2027-01-02T11:05:17.4000271Z 626 examples, 0 failures
+
+job 165024594553
+121:2027-01-02T11:01:09.4529788Z 9f9bb7a65b233b7686ff366f90cffc164de78923
+175:2027-01-02T11:01:14.3814444Z ruby 3.4.13 (2026-11-19 revision 48857d6f2e) +PRISM [x86_64-linux]
+1215:2027-01-02T11:04:36.0480807Z     drains a burst through IO.select and poll(0) without spinning
+1216:2027-01-02T11:04:36.3649376Z     delivers every key of a burst longer than one read without further input
+1217:2027-01-02T11:04:36.4698634Z     reports a window resize
+1218:2027-01-02T11:04:36.6250239Z     reads keys when the terminal was cleared before the first poll
+1219:2027-01-02T11:04:38.7336000Z     returns from poll while only the start of a paste has arrived
+1615:2027-01-02T11:06:00.6487873Z 626 examples, 0 failures
+
+job 165024594588
+121:2027-01-02T11:00:37.8563482Z 9f9bb7a65b233b7686ff366f90cffc164de78923
+183:2027-01-02T11:00:39.5242916Z ruby 3.1.7p261 (2025-03-26 revision 0a3704f218) [x86_64-linux]
+1024:2027-01-02T11:04:00.5013822Z   reading the terminal
+1025:2027-01-02T11:04:01.1619246Z     drains a burst through IO.select and poll(0) without spinning
+1026:2027-01-02T11:04:01.5172765Z     delivers every key of a burst longer than one read without further input
+1027:2027-01-02T11:04:01.7126727Z     reads keys when the terminal was cleared before the first poll
+1028:2027-01-02T11:04:01.8916387Z     answers poll(0) at once, true only while input is waiting
+1619:2027-01-02T11:05:58.1258426Z 626 examples, 0 failures
