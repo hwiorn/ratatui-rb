@@ -112,11 +112,19 @@ RSpec.describe "Optional native binary packages" do
     end
   end
 
-  it "leaves the checkout clean when the gems are installed and built" do
-    outputs = %w[Gemfile.lock tmp/x vendor/x .bundle/config lib/ratatui/x.bundle.dSYM/x]
-    paths = Dir["gems/*/"].flat_map { |gem| outputs.map { |output| gem + output } }
-    expect(`git ls-files -- #{paths.join(" ")}`).to eq("")
-    expect(`git check-ignore --no-index -- #{paths.join(" ")}`.split("\n")).to eq(paths)
+  # A release container has no git, so this reads the patterns themselves. One
+  # without a slash before its end matches in every directory.
+  it "ignores what installing and building any of the gems leaves behind" do
+    patterns = File.readlines(".gitignore", chomp: true)
+    expect(patterns).to include("Gemfile.lock", "tmp/", "vendor/", ".bundle/", "*.dSYM/", "*.bundle", "*.so")
+  end
+
+  it "gives emulated ARM builds of the core as long as those of the extensions" do
+    require "yaml"
+    limits = %w[native extension-native].map do |name|
+      YAML.safe_load_file(".github/workflows/#{name}.yml").dig("jobs", "compile", "timeout-minutes").to_s
+    end
+    expect(limits).to all(include("arm-linux-gnueabihf", "120"))
   end
 
   it "binds tagged optional binaries to the exact released core" do
