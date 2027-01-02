@@ -116,7 +116,8 @@ RSpec.describe "Optional native binary packages" do
   # without a slash before its end matches in every directory.
   it "ignores what installing and building any of the gems leaves behind" do
     patterns = File.readlines(".gitignore", chomp: true)
-    expect(patterns).to include("Gemfile.lock", "tmp/", "vendor/", ".bundle/", "*.dSYM/", "*.bundle", "*.so")
+    expect(patterns).to include("Gemfile.lock", "tmp/", "vendor/", ".bundle/", "*.dSYM/", "*.bundle", "*.so",
+                                "target/", "pkg/", "mkmf.log", ".sitearchdir.*", "**/ext/*/Makefile")
   end
 
   it "gives emulated ARM builds of the core as long as those of the extensions" do

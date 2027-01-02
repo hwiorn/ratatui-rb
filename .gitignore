@@ -3,8 +3,8 @@
 .bundle/
 vendor/
 tmp/
-/target/
-/pkg/
+target/
+pkg/
 Gemfile.lock
 *.gem
 *.bundle
@@ -15,3 +15,6 @@ Gemfile.lock
 
 /native/
 /symbols/
+**/ext/*/Makefile
+mkmf.log
+.sitearchdir.*
