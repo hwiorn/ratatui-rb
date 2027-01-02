@@ -86,6 +86,16 @@ RSpec.describe "Ratatui::Buffer#copy_viewport_to" do
     expect(target.lines).to eq(["  "])
   end
 
+  it "copies a cell with a forced width whole, whatever its symbol measures" do
+    symbol = "\e_Ga=T;#{"QUJD" * 50}\e\\x"
+    source = Ratatui::Buffer.empty(rect(0, 0, 2, 1))
+    source.set_cell(0, 0, Ratatui::Cell.new(symbol).with_diff_option("width", 1))
+    source.set_cell(1, 0, Ratatui::Cell.new("界").with_diff_option("width", 1))
+    target = Ratatui::Buffer.filled(rect(0, 0, 3, 1), Ratatui::Cell.new("#"))
+    source.copy_viewport_to(target, rect(1, 0, 2, 1), 0, 0)
+    expect(cells(target).drop(1)).to eq(cells(source))
+  end
+
   it "rejects a forced width past the target row before it writes" do
     source = Ratatui::Buffer.filled(rect(0, 0, 3, 1), Ratatui::Cell.new("x"))
     source.set_cell(1, 0, Ratatui::Cell.new("w").with_diff_option("width", 2))

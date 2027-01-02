@@ -9,3 +9,5 @@ default editing-cost: a TextArea laid out before is edited or its cursor moves �
 default history-memory: a TextArea whose lines were never exposed is edited many times → an undo step keeps only the lines it replaced, and undo and redo give the same text, cursor and selection as whole document snapshots
 default cluster-width: a grapheme is measured for wrapping → the width equals Ratatui::Span's for every character, including those answered without calling it
 default widget-redraw: a BigText, Equalizer, Popup, QRCode or TreeView that did not change is rendered again → its text is not measured, its glyphs and matrix not converted and its tree not walked again, and the target gets the same cells as from a new widget
+default forced-width-copy: a copied cell has a forced width → that width and not its symbol's decides what it covers, so a cell that carries an escape sequence is copied whole
+default image-draw: an encoded image is drawn → one native call gives the target the cells of the packet

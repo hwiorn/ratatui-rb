@@ -24,7 +24,7 @@ Bulk colors and encoding without the GVL (2027-01-02, neb Ruby 4.0.1, `benchmark
 | Sixel encode 1000x1000, longest pause of another thread | 91.8ms of 90.8ms | 7.3ms of 83.9ms |
 | Kitty encode 1000x1000, longest pause of another thread | 30.5ms of 29.6ms | 10.1ms of 24.1ms |
 
-FadeTo reads and writes the target once through `foregrounds` and `set_foregrounds`; the former per cell result is the oracle in its spec. The pause that is left is the Ruby side of ProtocolImage, which parses the packet and builds the cells. Drawing an encoded image stays cell by cell (about 110us for 40x20, 2 allocations): `copy_viewport_to` would blank its symbols, whose escape sequences measure wider than the view.
+FadeTo reads and writes the target once through `foregrounds` and `set_foregrounds`; the former per cell result is the oracle in its spec. The pause that is left is the Ruby side of ProtocolImage, which parses the packet and builds the cells.
 
 Incremental TextArea layout (2027-01-02, neb Ruby 4.0.1, `benchmark/extension_editor_typing.rb`, 80x12, cursor at the end of the document). One sample types a character, deletes it and places the cursor after each; no painting. tlruby is the editor at 06492cf; its undo grouping and word wrapping differ, so the columns are not equal work.
 
@@ -74,3 +74,5 @@ Whole frames against tlruby (2027-01-02, neb Ruby 4.0.1, `benchmark/extension_ed
 Painting measured every grapheme of rows that the layout had already cut to the width. Plain rows that fit are now painted as they are, and word wrapping of plain Korean lines went from 76us to 16us per key pair. The core calls that tlruby makes most often cost 0.1 to 0.3us each and were left alone.
 
 Rejected: after `lines` was read, copying only the changed middle of the document for each undo step (shared head and tail found by halving) cut an edit from 124us to 80us but raised the memory of 3000 edits from 20MB to 36-40MB. Callers that only read the document should use `text`, which keeps the cheap path.
+
+Drawing an encoded image (2027-01-02, neb Ruby 4.0.1, `benchmark/extension_native_hotpaths.rb`): a 40x20 Kitty image went from 108us to 14us and a Sixel image from 110us to 15us, from 800 native calls to one. Every packet cell whose symbol holds an escape sequence has a forced width of one, and `copy_viewport_to` now goes by a forced width instead of measuring the symbol.

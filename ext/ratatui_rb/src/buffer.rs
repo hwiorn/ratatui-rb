@@ -177,7 +177,9 @@ pub(crate) fn check_grid(ruby: &Ruby, width: u16, height: u16) -> Result<(), Err
 }
 
 /// Copies the part of `source` at the offset into `area`, clipped to both
-/// buffers. A glyph cut by the view or the target becomes a styled blank.
+/// buffers. A glyph cut by the view or the target becomes a styled blank. The
+/// symbol of a cell with a forced width may be an escape sequence, so it is not
+/// measured.
 /// Returns the symbol bytes removed from and added to `target`.
 fn copy_viewport(
     ruby: &Ruby,
@@ -203,15 +205,15 @@ fn copy_viewport(
     });
     let cut = |cell: &Cell, x: u16| {
         let symbol = cell.symbol();
-        symbol.len() > 1 && u32::from(x) + Span::raw(symbol).width() as u32 > right
+        !matches!(cell.diff_option, CellDiffOption::ForcedWidth(_))
+            && symbol.len() > 1
+            && u32::from(x) + Span::raw(symbol).width() as u32 > right
     };
 
     // Reject every invalid width before the first write.
     for (cells, _) in rows.clone() {
         for (cell, x) in cells.iter().zip(view.x..) {
-            if matches!(cell.diff_option, CellDiffOption::ForcedWidth(_)) && !cut(cell, x) {
-                check_cell_width(ruby, cell, target.area.right() - x)?;
-            }
+            check_cell_width(ruby, cell, target.area.right() - x)?;
         }
     }
 

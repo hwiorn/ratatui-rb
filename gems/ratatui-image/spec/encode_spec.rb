@@ -136,6 +136,23 @@ RSpec.describe Ratatui::Image do
       .to raise_error(ArgumentError, /decoded image exceeds pixel limit/)
   end
 
+  # allium: docs/requirements/extension-hotpaths.allium default image-draw
+  %w[kitty sixel].each do |protocol|
+    it "draws the #{protocol} packet with one native call" do
+      image = Ratatui::Image::ProtocolImage.new(png, protocol: protocol, width: 5, height: 3)
+      packet = JSON.parse(described_class.encode_packet(png, protocol, 5, 3, 1)).fetch("cells")
+      target = Ratatui::Buffer.filled(Ratatui::Rect.new(2, 1, 8, 5), Ratatui::Cell.new("#"))
+      expect(target).not_to receive(:set_cell)
+      image.render(target, Ratatui::Rect.new(3, 2, 7, 4))
+      drawn = 3.times.flat_map { |y| 5.times.map { |x| target.cell(3 + x, 2 + y) } }
+      expect(drawn.map { |cell| [cell.symbol, cell.diff_option, cell.diff_width] })
+        .to eq(packet.map { |entry| entry.values_at("symbol", "diff", "width") })
+      colors = packet.map { |entry| entry.values_at("fg", "bg").map { |rgb| rgb ? Ratatui::Color.rgb(*rgb) : Ratatui::Color.named(:reset) } }
+      expect(drawn.map { |cell| [cell.style.fg, cell.style.bg] }).to eq(colors)
+      expect(target.content.count { |cell| cell.symbol == "#" }).to eq(8 * 5 - 15)
+    end
+  end
+
   # allium: docs/requirements/extension-hotpaths.allium default encode-concurrency
   it "lets other threads run while it encodes" do
     rows = ("\0".b + "\x40\x80\xC0".b * 1500) * 1500

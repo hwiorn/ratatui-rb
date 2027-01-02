@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
   spec.files = Dir["lib/**/*.rb", "sig/**/*.rbs", "ext/**/*.{rb,rs,toml,lock}", "README.md", "LICENSE", "THIRD_PARTY_LICENSES"].reject { |path| path.include?("/target/") }
   spec.require_paths = ["lib"]
   spec.extensions = ["ext/ratatui_image/extconf.rb"]
-  spec.add_dependency "ratatui-rb", "~> 0.6"
+  spec.add_dependency "ratatui-rb", "~> 0.6", ">= 0.6.4"
   spec.add_dependency "rb_sys", "~> 0.9.128"
   spec.metadata["rubygems_mfa_required"] = "true"
 end

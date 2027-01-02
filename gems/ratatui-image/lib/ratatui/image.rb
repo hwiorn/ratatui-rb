@@ -18,12 +18,14 @@ module Ratatui
         @height = height
         packet = JSON.parse(Image.encode_packet(bytes, protocol, width, height, image_id))
         @delete = packet.fetch("delete")&.freeze
-        @cells = packet.fetch("cells").map do |entry|
+        @buffer = Ratatui::Buffer.empty(Ratatui::Rect.new(0, 0, width, height))
+        packet.fetch("cells").each_with_index do |entry, index|
           cell = Ratatui::Cell.new(entry.fetch("symbol"))
           cell = cell.set_fg(Ratatui::Color.rgb(*entry["fg"])) if entry["fg"]
           cell = cell.set_bg(Ratatui::Color.rgb(*entry["bg"])) if entry["bg"]
-          cell.with_diff_option(entry.fetch("diff"), entry.fetch("width"))
-        end.freeze
+          cell = cell.with_diff_option(entry.fetch("diff"), entry.fetch("width"))
+          @buffer.set_cell(index % width, index / width, cell)
+        end
       end
 
       def delete_sequence
@@ -40,9 +42,7 @@ module Ratatui
            area.y + height > bounds.y + bounds.height
           raise ArgumentError, "image destination is outside the target area"
         end
-        @cells.each_with_index do |cell, index|
-          target.set_cell(area.x + index % width, area.y + index / width, cell)
-        end
+        @buffer.copy_viewport_to(target, Ratatui::Rect.new(area.x, area.y, width, height), 0, 0)
         self
       end
     end
