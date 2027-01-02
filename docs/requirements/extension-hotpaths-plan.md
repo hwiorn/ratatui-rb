@@ -72,3 +72,5 @@ Whole frames against tlruby (2027-01-02, neb Ruby 4.0.1, `benchmark/extension_ed
 | Korean | 2560us, 5232 | 375us, 271 | 790us, 691 |
 
 Painting measured every grapheme of rows that the layout had already cut to the width. Plain rows that fit are now painted as they are, and word wrapping of plain Korean lines went from 76us to 16us per key pair. The core calls that tlruby makes most often cost 0.1 to 0.3us each and were left alone.
+
+Rejected: after `lines` was read, copying only the changed middle of the document for each undo step (shared head and tail found by halving) cut an edit from 124us to 80us but raised the memory of 3000 edits from 20MB to 36-40MB. Callers that only read the document should use `text`, which keeps the cheap path.
