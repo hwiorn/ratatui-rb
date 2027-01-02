@@ -2,7 +2,7 @@
 require "ratatui"
 require "ratatui/image"
 require "ratatui/tachyonfx"
-abort "wrong core version" unless Ratatui::VERSION == "0.6.4"
+abort "wrong core version" unless Ratatui::VERSION == "0.6.5"
 abi = RUBY_VERSION.split(".").first(2).join(".")
 # `source` checks gems that were compiled during their installation.
 unless ARGV == ["source"]
