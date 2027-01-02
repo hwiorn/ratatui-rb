@@ -103,6 +103,18 @@ RSpec.describe "Optional native binary packages" do
     end
   end
 
+  it "names the released core wherever it is installed or checked" do
+    require_relative "../lib/ratatui/version"
+    named = {
+      ".github/workflows/extension-native.yml" => /ratatui-rb --version (\d[\d.]*\d)/,
+      "script/extension_container.sh" => /ratatui-rb --version (\d[\d.]*\d)/,
+      "script/verify_extension_native.rb" => /== "(\d+\.\d+\.\d+)"/,
+      "README.md" => /gem "ratatui-rb", "~> (\d[\d.]*\d)"/
+    }
+    found = named.to_h { |path, pattern| [path, File.read(path).scan(pattern).flatten.uniq] }
+    expect(found).to eq(named.transform_values { [Ratatui::VERSION] })
+  end
+
   it "names the same author in every gem" do
     gemspecs = Dir["*.gemspec"] + Dir["gems/*/*.gemspec"]
     expect(gemspecs.size).to eq(7)
