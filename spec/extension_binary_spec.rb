@@ -112,6 +112,13 @@ RSpec.describe "Optional native binary packages" do
     end
   end
 
+  it "leaves the checkout clean when the gems are installed and built" do
+    outputs = %w[Gemfile.lock tmp/x vendor/x .bundle/config lib/ratatui/x.bundle.dSYM/x]
+    paths = Dir["gems/*/"].flat_map { |gem| outputs.map { |output| gem + output } }
+    expect(`git ls-files -- #{paths.join(" ")}`).to eq("")
+    expect(`git check-ignore --no-index -- #{paths.join(" ")}`.split("\n")).to eq(paths)
+  end
+
   it "binds tagged optional binaries to the exact released core" do
     require "yaml"
     workflow = YAML.safe_load_file(".github/workflows/extension-native.yml")
