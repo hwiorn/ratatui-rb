@@ -772,7 +772,10 @@ impl RTerminal {
     fn clear(ruby: &Ruby, rb_self: &Self) -> Result<(), Error> {
         let mut inner = rb_self.access(ruby)?;
         match &mut *inner {
-            TerminalKind::Crossterm(terminal) => terminal.clear().map_err(|e| format!("{e:?}")),
+            // Clearing asks for the cursor position, which creates crossterm's reader.
+            TerminalKind::Crossterm(terminal) => crate::input_reader::prepare()
+                .map_err(|e| e.to_string())
+                .and_then(|()| terminal.clear().map_err(|e| format!("{e:?}"))),
             TerminalKind::Test(terminal) => terminal.clear().map_err(|e| format!("{e:?}")),
         }
         .map_err(|message| Error::new(ruby.exception_runtime_error(), message))?;

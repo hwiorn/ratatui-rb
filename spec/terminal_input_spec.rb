@@ -93,6 +93,23 @@ RSpec.describe "Ratatui::Events terminal input", skip: (Gem.win_platform? && "ne
   end
 
   describe "reading the terminal" do
+    # Clearing asks where the cursor is, which makes crossterm open its reader.
+    it "reads keys when the terminal was cleared before the first poll" do
+      events = pty_eval(<<~RUBY, input: "a")
+        terminal = Ratatui::Terminal.new
+        terminal.clear
+        quiet = Ratatui::Events.poll(0)
+        $stdout.write(#{PtyHelpers::READY.inspect})
+        $stdout.flush
+        key = Ratatui::Events.read if Ratatui::Events.poll(5000)
+        terminal.clear
+        after = Ratatui::Events.poll(50)
+        terminal.close
+        [quiet, key && key[:key], after]
+      RUBY
+      expect(events).to eq([false, "a", false])
+    end
+
     let(:burst) { ("a".."z").cycle.first(3000).join }
     let(:ready) { "$stdout.write(#{PtyHelpers::READY.inspect}); $stdout.flush" }
 

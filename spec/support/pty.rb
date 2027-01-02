@@ -20,6 +20,8 @@ module PtyHelpers
   ATTRIBUTES = "\e[?62c"
   # What ends the switching off of mouse reporting.
   MOUSE_OFF = "\e[?1000l"
+  CURSOR_QUERY = "\e[6n".b
+  CURSOR_ANSWER = "\e[1;1R".b
   READY = "PTY-READY"
   # Seconds between the parts of an `input` given as an Array.
   PAUSE = 1
@@ -96,6 +98,7 @@ module PtyHelpers
     answered = 0
     identified = 0
     switched_off = 0
+    located = 0
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TIMEOUT
     loop do
       now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -122,6 +125,9 @@ module PtyHelpers
       queried = output.scan(ATTRIBUTES_QUERY).size
       pending << attributes.b * (queried - identified)
       identified = queried
+      placed = output.scan(CURSOR_QUERY).size
+      pending << CURSOR_ANSWER * (placed - located)
+      located = placed
       if resize && output.include?(READY)
         reader.winsize = resize
         resize = nil
